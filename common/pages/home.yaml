@@ -1,0 +1,93 @@
+# =============================================================================
+#  HA Dock – Startseite: Uhr, Außentemperatur, Licht, Jalousie, Heizung
+#  Taste 1 kurz: Licht umschalten   Taste 2 kurz: Jalousie   Taste 3 kurz: Heizung
+#  (Taste 3 ist in pages/heating.yaml umgesetzt.)
+# =============================================================================
+
+substitutions:
+  header_temp_entity: sensor.outdoor_temperature
+  light_entity: light.my_light
+  light_name: "Licht"
+  cover_entity: cover.my_cover
+  cover_name: "Rollo"
+  label_button_1: "LICHT"
+  label_button_2: "ROLLO"
+  label_button_3: "HEIZEN"
+
+sensor:
+  - platform: homeassistant
+    id: ha_out
+    entity_id: ${header_temp_entity}
+    internal: true
+    on_value:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: ha_cover_pos
+    entity_id: ${cover_entity}
+    attribute: current_position
+    internal: true
+    on_value:
+      - script.execute: redraw
+
+text_sensor:
+  - platform: homeassistant
+    id: ha_light
+    entity_id: ${light_entity}
+    internal: true
+    on_value:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: ha_cover
+    entity_id: ${cover_entity}
+    internal: true
+    on_value:
+      - script.execute: redraw
+
+script:
+  # Taste 1: Licht umschalten. homeassistant.toggle funktioniert für light,
+  # switch, fan, input_boolean ... – also auch für einen Schaltaktor.
+  - id: act_button_1
+    then:
+      - script.execute:
+          id: show_toast
+          msg: !lambda |-
+            return id(ha_light).state == "on" ? std::string("${light_name} aus")
+                                               : std::string("${light_name} an");
+      - homeassistant.action:
+          action: homeassistant.toggle
+          data:
+            entity_id: ${light_entity}
+
+  # Taste 2: Jalousie abhängig vom Zustand
+  #   fährt gerade (opening/closing)  -> anhalten
+  #   geschlossen (closed / 0 %)      -> öffnen
+  #   offen oder teilweise offen      -> schließen
+  - id: act_button_2
+    then:
+      - if:
+          condition:
+            lambda: 'return id(ha_cover).state == "opening" || id(ha_cover).state == "closing";'
+          then:
+            - homeassistant.action:
+                action: cover.stop_cover
+                data:
+                  entity_id: ${cover_entity}
+            - script.execute: { id: show_toast, msg: "${cover_name} Stopp" }
+          else:
+            - if:
+                condition:
+                  lambda: |-
+                    const float p = id(ha_cover_pos).state;
+                    return id(ha_cover).state == "closed" || (!std::isnan(p) && p <= 0.5f);
+                then:
+                  - homeassistant.action:
+                      action: cover.open_cover
+                      data:
+                        entity_id: ${cover_entity}
+                  - script.execute: { id: show_toast, msg: "${cover_name} auf" }
+                else:
+                  - homeassistant.action:
+                      action: cover.close_cover
+                      data:
+                        entity_id: ${cover_entity}
+                  - script.execute: { id: show_toast, msg: "${cover_name} zu" }

@@ -1,0 +1,72 @@
+# =============================================================================
+#  HA Dock v2 – Kern: Gerät, WLAN, Home-Assistant-API, OTA, Zeit (aus v1)
+#  Wird von ha-dock.yaml (öffentlich) und den persönlichen Varianten eingebunden.
+#  Werte in ${...} kommen aus dem substitutions-Block der Variante.
+# =============================================================================
+
+substitutions:
+  device_name: ha-dock
+  friendly_name: HA Dock
+  timezone: Europe/Vienna
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  min_version: 2026.10.0
+  project:
+    name: "ha-dock.ha-dock-v2"
+    version: "2.1.1"
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          id(last_input) = millis();
+          id(oled).set_contrast(${brightness_full} / 100.0f);
+      - component.update: oled
+
+# API-Schlüssel, OTA und WLAN-Zugang stehen NICHT hier, sondern in
+#   common/credentials.yaml  (eigener Build mit secrets.yaml)  oder
+#   common/factory.yaml      (Web-Installer, ohne Zugangsdaten).
+api:
+
+wifi:
+  # Findet das Gerät kein WLAN, öffnet es nach 1 Minute einen eigenen
+  # Hotspot „<Name> Setup“ zum Einrichten (Captive Portal).
+  ap:
+    ssid: "${friendly_name} Setup"
+
+captive_portal:
+
+time:
+  - platform: homeassistant
+    id: ha_time
+    timezone: ${timezone}
+    on_time:
+      # Uhr auf dem Display jede Minute nachziehen
+      - seconds: 0
+        then:
+          - script.execute: redraw
+
+binary_sensor:
+  # Verbindung zu Home Assistant (für die Offline-Anzeige)
+  - platform: status
+    id: ha_status
+    name: "Status"
+    on_state:
+      - script.execute: redraw
+
+sensor:
+  - platform: wifi_signal
+    id: wifi_dbm
+    name: "WLAN Signal"
+    update_interval: 60s
+    entity_category: diagnostic
+  - platform: uptime
+    id: uptime_s
+    name: "Laufzeit"
+    entity_category: diagnostic
+
+button:
+  - platform: restart
+    name: "Neustart"
+    entity_category: diagnostic

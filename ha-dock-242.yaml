@@ -1,0 +1,25 @@
+# =============================================================================
+#  HA Dock v2.1 – Web-Installer-Image, Display 2,42" SSD1309
+#
+#  Diese Datei baut die GitHub Action für die Installer-Seite. Sie enthält
+#  keine Zugangsdaten und keine persönlichen Entities (Platzhalter aus common/).
+#  Eigene Builds: ha-dock-public.yaml verwenden.
+# =============================================================================
+
+substitutions:
+  device_name: ha-dock
+  friendly_name: HA Dock
+  installer_variant: ha-dock-242
+
+packages:
+  core: !include common/core.yaml
+  factory: !include common/factory.yaml
+  hardware: !include common/hardware_v2.yaml
+  display: !include common/display_242.yaml
+  voice: !include common/voice.yaml
+  input: !include common/input.yaml
+  pages: !include common/pages.yaml
+  page_home: !include common/pages/home.yaml
+  page_heating: !include common/pages/heating.yaml
+  page_energy: !include common/pages/energy.yaml
+  page_info: !include common/pages/info.yaml

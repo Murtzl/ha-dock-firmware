@@ -1,0 +1,150 @@
+blueprint:
+  name: HA Dock – Touch buttons (short and long press)
+  description: >-
+    Assign any action to the three touch buttons of the **HA Dock**, separately
+    for a **short tap** and a **long press** – no YAML needed.
+
+
+    **How it works:** the dock sends every press to Home Assistant as an
+    event entity (*Taste 1*, *Taste 2*, *Taste 3*, event types `short` and
+    `long`). This automation listens to those three entities and runs the
+    action you chose. Leave a field empty to do nothing.
+
+
+    **Good to know:**
+
+    - The dock's own built-in actions (start page: short = light, cover,
+    heating; long = open a sub page) still run as well. To let only this
+    blueprint act, turn on the switch *Nur Events* (short press) and, if you
+    want, *Nur Events lang* (long press too) on the dock's device page.
+    Firmware without these switches: both happen.
+
+    - On the sub pages (heating, energy, info) the buttons keep their page
+    function, events are sent as well.
+
+    - When the display is off, the first touch only wakes it up and sends
+    no event.
+
+    - After a reconnect of the dock no action is fired.
+  domain: automation
+  author: HA Dock
+  homeassistant:
+    min_version: "2024.10.0"
+  source_url: https://github.com/Murtzl/homeassistantdock/blob/main/v2.1/firmware/homeassistant/blueprints/automation/ha_dock_buttons.yaml
+  input:
+    dock:
+      name: HA Dock
+      icon: mdi:gesture-tap-button
+      description: >-
+        Pick the three button entities of your dock. They are called
+        *Taste 1*, *Taste 2* and *Taste 3* (e.g. `event.ha_dock_v2_1_taste_1`).
+      input:
+        button_1:
+          name: Button 1 (Taste 1)
+          selector:
+            entity:
+              filter:
+                - integration: esphome
+                  domain: event
+        button_2:
+          name: Button 2 (Taste 2)
+          selector:
+            entity:
+              filter:
+                - integration: esphome
+                  domain: event
+        button_3:
+          name: Button 3 (Taste 3)
+          selector:
+            entity:
+              filter:
+                - integration: esphome
+                  domain: event
+
+    button_1_actions:
+      name: Button 1
+      icon: mdi:numeric-1-circle-outline
+      input:
+        b1_short:
+          name: Short tap
+          default: []
+          selector:
+            action: {}
+        b1_long:
+          name: Long press
+          default: []
+          selector:
+            action: {}
+
+    button_2_actions:
+      name: Button 2
+      icon: mdi:numeric-2-circle-outline
+      input:
+        b2_short:
+          name: Short tap
+          default: []
+          selector:
+            action: {}
+        b2_long:
+          name: Long press
+          default: []
+          selector:
+            action: {}
+
+    button_3_actions:
+      name: Button 3
+      icon: mdi:numeric-3-circle-outline
+      input:
+        b3_short:
+          name: Short tap
+          default: []
+          selector:
+            action: {}
+        b3_long:
+          name: Long press
+          default: []
+          selector:
+            action: {}
+
+# queued: a quick second press waits for the first action instead of being dropped
+mode: queued
+max: 10
+max_exceeded: silent
+
+triggers:
+  # An event entity's state is the timestamp of its last event, so every press
+  # changes the state. "unavailable" -> timestamp happens on reconnect and is
+  # ignored; "unknown" -> timestamp is the first press after setup and counts.
+  - trigger: state
+    entity_id: !input button_1
+    id: "1"
+    not_from: unavailable
+    not_to: [unavailable, unknown]
+  - trigger: state
+    entity_id: !input button_2
+    id: "2"
+    not_from: unavailable
+    not_to: [unavailable, unknown]
+  - trigger: state
+    entity_id: !input button_3
+    id: "3"
+    not_from: unavailable
+    not_to: [unavailable, unknown]
+
+variables:
+  press: "{{ trigger.to_state.attributes.event_type | default('') }}"
+
+actions:
+  - choose:
+      - conditions: "{{ trigger.id == '1' and press == 'short' }}"
+        sequence: !input b1_short
+      - conditions: "{{ trigger.id == '1' and press == 'long' }}"
+        sequence: !input b1_long
+      - conditions: "{{ trigger.id == '2' and press == 'short' }}"
+        sequence: !input b2_short
+      - conditions: "{{ trigger.id == '2' and press == 'long' }}"
+        sequence: !input b2_long
+      - conditions: "{{ trigger.id == '3' and press == 'short' }}"
+        sequence: !input b3_short
+      - conditions: "{{ trigger.id == '3' and press == 'long' }}"
+        sequence: !input b3_long

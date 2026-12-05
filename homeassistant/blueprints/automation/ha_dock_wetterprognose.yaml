@@ -1,0 +1,104 @@
+blueprint:
+  name: HA Dock – Wetterprognose für das Display
+  description: >-
+    Holt alle 30 Minuten die Tagesprognose einer Wetter-Entität und schreibt
+    Min/Max für heute und morgen sowie den Zustand morgen in Helfer.
+    Das HA Dock zeigt diese Werte auf der Info-Seite an.
+
+
+    Vorher anlegen (Einstellungen → Geräte & Dienste → Helfer):
+    4 × „Zahl“ (−50 bis 60, Schritt 0,1, Eingabefeld) und 1 × „Text“.
+  domain: automation
+  source_url: https://github.com/OWNER/ha-dock/blob/main/homeassistant/blueprints/automation/ha_dock_wetterprognose.yaml
+  input:
+    weather_entity:
+      name: Wetter-Entität
+      description: Liefert die Tagesprognose, z. B. „Forecast Home“ (met.no).
+      selector:
+        entity:
+          domain: weather
+    today_max:
+      name: Helfer „heute Max“
+      selector:
+        entity:
+          domain: input_number
+    today_min:
+      name: Helfer „heute Min“
+      selector:
+        entity:
+          domain: input_number
+    tomorrow_max:
+      name: Helfer „morgen Max“
+      selector:
+        entity:
+          domain: input_number
+    tomorrow_min:
+      name: Helfer „morgen Min“
+      selector:
+        entity:
+          domain: input_number
+    tomorrow_condition:
+      name: Helfer „morgen Zustand“ (Text)
+      selector:
+        entity:
+          domain: input_text
+
+mode: single
+
+triggers:
+  - trigger: time_pattern
+    minutes: /30
+  - trigger: homeassistant
+    event: start
+
+variables:
+  weather_entity: !input weather_entity
+
+actions:
+  - action: weather.get_forecasts
+    target:
+      entity_id: !input weather_entity
+    data:
+      type: daily
+    response_variable: prognose
+  - variables:
+      fc: "{{ prognose[weather_entity].forecast }}"
+      heute: >-
+        {{ fc | selectattr('datetime', 'search', now().date() | string)
+              | list | first | default(none) }}
+      morgen: >-
+        {{ fc | selectattr('datetime', 'search', (now().date() + timedelta(days=1)) | string)
+              | list | first | default(none) }}
+  - if:
+      - condition: template
+        value_template: "{{ heute is not none and heute.templow is defined }}"
+    then:
+      - action: input_number.set_value
+        target:
+          entity_id: !input today_max
+        data:
+          value: "{{ heute.temperature }}"
+      - action: input_number.set_value
+        target:
+          entity_id: !input today_min
+        data:
+          value: "{{ heute.templow }}"
+  - if:
+      - condition: template
+        value_template: "{{ morgen is not none and morgen.templow is defined }}"
+    then:
+      - action: input_number.set_value
+        target:
+          entity_id: !input tomorrow_max
+        data:
+          value: "{{ morgen.temperature }}"
+      - action: input_number.set_value
+        target:
+          entity_id: !input tomorrow_min
+        data:
+          value: "{{ morgen.templow }}"
+      - action: input_text.set_value
+        target:
+          entity_id: !input tomorrow_condition
+        data:
+          value: "{{ morgen.condition }}"

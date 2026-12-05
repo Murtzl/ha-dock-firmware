@@ -1,0 +1,128 @@
+# =============================================================================
+#  HA Dock – Heizung (climate-Entität)
+#  Startseite Taste 3 kurz: Schnellzugriff – aus -> an mit ${heat_quick_temp} °C,
+#                           an -> aus
+#  Seite Heizung:  Taste 1 = -${temp_step} °C   Taste 2 = an/aus   Taste 3 = +${temp_step} °C
+# =============================================================================
+
+substitutions:
+  climate_entity: climate.my_thermostat
+  heat_on_mode: heat          # hvac_mode für "an" (heat, auto, heat_cool ...)
+  heat_quick_temp: "25"       # Solltemperatur beim Schnellzugriff
+  temp_step: "0.5"
+  temp_min: "5"
+  temp_max: "30"
+
+sensor:
+  - platform: homeassistant
+    id: ha_clim_target
+    entity_id: ${climate_entity}
+    attribute: temperature
+    internal: true
+    on_value:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: ha_clim_current
+    entity_id: ${climate_entity}
+    attribute: current_temperature
+    internal: true
+    on_value:
+      - script.execute: redraw
+
+text_sensor:
+  - platform: homeassistant
+    id: ha_clim_mode
+    entity_id: ${climate_entity}
+    internal: true
+    on_value:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: ha_clim_action
+    entity_id: ${climate_entity}
+    attribute: hvac_action
+    internal: true
+    on_value:
+      - script.execute: redraw
+
+script:
+  # Startseite, Taste 3
+  - id: act_heat_quick
+    then:
+      - if:
+          condition:
+            lambda: 'return id(ha_clim_mode).state == "off";'
+          then:
+            - homeassistant.action:
+                action: climate.set_temperature
+                data:
+                  entity_id: ${climate_entity}
+                  temperature: "${heat_quick_temp}"
+                  hvac_mode: "${heat_on_mode}"
+            # sofort anzeigen, Home Assistant bestätigt kurz danach
+            - lambda: |-
+                id(ha_clim_mode).publish_state("${heat_on_mode}");
+                id(ha_clim_target).publish_state(${heat_quick_temp});
+            - script.execute: { id: show_toast, msg: "Heizung ${heat_quick_temp}°" }
+          else:
+            - script.execute: act_heat_off
+
+  # Seite Heizung, Taste 2
+  - id: act_heat_toggle
+    then:
+      - if:
+          condition:
+            lambda: 'return id(ha_clim_mode).state == "off";'
+          then:
+            - homeassistant.action:
+                action: climate.set_hvac_mode
+                data:
+                  entity_id: ${climate_entity}
+                  hvac_mode: "${heat_on_mode}"
+            - lambda: 'id(ha_clim_mode).publish_state("${heat_on_mode}");'
+            - script.execute: { id: show_toast, msg: "Heizung an" }
+          else:
+            - script.execute: act_heat_off
+
+  - id: act_heat_off
+    then:
+      - homeassistant.action:
+          action: climate.set_hvac_mode
+          data:
+            entity_id: ${climate_entity}
+            hvac_mode: "off"
+      - lambda: 'id(ha_clim_mode).publish_state("off");'
+      - script.execute: { id: show_toast, msg: "Heizung aus" }
+
+  # Seite Heizung, Taste 1 / Taste 3
+  - id: act_heat_minus
+    then:
+      - script.execute:
+          id: heat_step
+          delta: -${temp_step}
+  - id: act_heat_plus
+    then:
+      - script.execute:
+          id: heat_step
+          delta: ${temp_step}
+
+  - id: heat_step
+    parameters:
+      delta: float
+    then:
+      - if:
+          condition:
+            lambda: 'return id(ha_clim_mode).state == "off" || std::isnan(id(ha_clim_target).state);'
+          then:
+            - script.execute: { id: show_toast, msg: "Heizung ist aus" }
+          else:
+            - lambda: |-
+                float t = id(ha_clim_target).state + delta;
+                id(ha_clim_target).publish_state(clamp(t, (float) ${temp_min}, (float) ${temp_max}));
+            - homeassistant.action:
+                action: climate.set_temperature
+                data:
+                  entity_id: ${climate_entity}
+                  temperature: !lambda 'return str_sprintf("%.1f", id(ha_clim_target).state);'
+            - script.execute:
+                id: show_toast
+                msg: !lambda 'return str_sprintf("Soll %.1f°", id(ha_clim_target).state);'

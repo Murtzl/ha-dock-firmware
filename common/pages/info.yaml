@@ -1,0 +1,80 @@
+# =============================================================================
+#  HA Dock – Info
+#  Ansichten (Taste 1/3 blättern, Taste 2 = zurück zur ersten Ansicht):
+#    1 Wetter jetzt:   Zustand, Temperatur, Min/Max heute
+#    2 Vorschau:       die nächsten 3 Tage mit Symbol und Max/Min
+#    3 Wetter morgen:  Zustand, Max/Min
+#    4 Raumklima:      Verlauf 24 h vom SHT40 im Gerät (Taste 2 = Temp/Feuchte)
+#    5 Zuhause:        Personen daheim, Raumtemperatur (vom Thermostat)
+#    6 System:         HA-Verbindung, WLAN-Signal, Akku, verfügbare Updates
+#
+#  Min/Max und "morgen" stehen nicht direkt in der weather-Entität. Die README
+#  zeigt, wie man sie mit 4 Zahlen-Helfern, 1 Text-Helfer und einer
+#  Automation in Home Assistant bereitstellt.
+# =============================================================================
+
+substitutions:
+  weather_entity: weather.forecast_home
+  weather_today_max_entity: input_number.ha_dock_wetter_heute_max
+  weather_today_min_entity: input_number.ha_dock_wetter_heute_min
+  weather_tomorrow_max_entity: input_number.ha_dock_wetter_morgen_max
+  weather_tomorrow_min_entity: input_number.ha_dock_wetter_morgen_min
+  weather_tomorrow_condition_entity: input_text.ha_dock_wetter_morgen_zustand
+  weather_forecast_entity: sensor.ha_dock_wetter_vorschau   # 3-Tage-Vorschau (HA-Paket)
+  people_home_entity: zone.home              # Zustand = Anzahl Personen daheim
+  updates_entity: sensor.ha_dock_updates_verfuegbar
+
+sensor:
+  - platform: homeassistant
+    id: ha_wx_temp
+    entity_id: ${weather_entity}
+    attribute: temperature
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_wx_tmax
+    entity_id: ${weather_today_max_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_wx_tmin
+    entity_id: ${weather_today_min_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_wx_mmax
+    entity_id: ${weather_tomorrow_max_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_wx_mmin
+    entity_id: ${weather_tomorrow_min_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_people
+    entity_id: ${people_home_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_updates
+    entity_id: ${updates_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+
+text_sensor:
+  - platform: homeassistant
+    id: ha_wx
+    entity_id: ${weather_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_wx_fc
+    entity_id: ${weather_forecast_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_wx_mcond
+    entity_id: ${weather_tomorrow_condition_entity}
+    internal: true
+    on_value: [script.execute: redraw]

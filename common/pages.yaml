@@ -1,0 +1,668 @@
+# =============================================================================
+#  HA Dock – Seitenverwaltung und Display (v2: aus v1 übernommen, ergänzt um
+#  Akku-/Ladeanzeige, Mute-Symbol und Assist-Einblendung)
+#
+#  Seiten:  0 = Startseite   1 = Heizung   2 = Strom   3 = Info
+#  Ruhemodus: gedimmt auf der Startseite -> große Uhr (Schalter in HA)
+#  Startseite:  Taste N kurz -> Aktion,  Taste N lang -> Seite N
+#  Unterseite:  jede Taste lang -> zurück; nach ${auto_back_s} s automatisch zurück
+#
+#  Zustand (welche Seite, welche Ansicht) liegt in globals. Das Zeichnen
+#  (display-Lambda unten) liest diesen Zustand nur und ändert ihn nie.
+#  Die Daten der Seiten (HA-Sensoren) und ihre Aktionen stehen in pages/*.yaml.
+# =============================================================================
+
+substitutions:
+  auto_back_s: "15"        # Unterseite -> Startseite nach so vielen Sekunden
+  dim_after_s: "30"        # Display dimmen nach so vielen Sekunden
+  off_after_s: "120"       # Display aus nach so vielen Sekunden (Einbrennschutz)
+  toast_ms: "800"          # Dauer der Rückmeldung nach einer Aktion
+  brightness_full: "100"   # Helligkeit normal (%)
+  brightness_dim: "10"     # Helligkeit gedimmt (%)
+  page_heating_enabled: "true"
+  page_energy_enabled: "true"
+  page_info_enabled: "true"
+  # Anzahl Ansichten je Unterseite (nicht ändern, gehört zum Zeichnen unten)
+  energy_views: "4"
+  info_views: "6"
+  info_view_room: "3"      # Index der Raumklima-Ansicht auf der Info-Seite
+
+globals:
+  - id: page                # aktuelle Seite
+    type: int
+    initial_value: "0"
+  - id: sub                 # Ansicht innerhalb der Seite
+    type: int
+    initial_value: "0"
+  - id: graph_mode          # Strom-Seite: Grafik statt Zahlen
+    type: bool
+    initial_value: "false"
+  - id: last_input          # Zeitpunkt der letzten Eingabe (millis)
+    type: uint32_t
+    initial_value: "0"
+  - id: asleep              # Display aus
+    type: bool
+    initial_value: "false"
+  - id: dimmed              # Display gedimmt
+    type: bool
+    initial_value: "false"
+  - id: act_code            # Ergebnis von handle_button: welche Aktion auszuführen ist
+    type: int
+    initial_value: "0"
+  - id: toast               # kurze Rückmeldung
+    type: std::string
+    initial_value: '""'
+  - id: toast_until
+    type: uint32_t
+    initial_value: "0"
+  - id: shift               # Pixel-Shift gegen Einbrennen
+    type: int
+    initial_value: "0"
+
+script:
+  # Neu zeichnen, mehrere Anfragen kurz hintereinander werden zusammengefasst
+  - id: redraw
+    mode: single
+    then:
+      - delay: 100ms
+      - if:
+          condition:
+            lambda: "return !id(asleep);"
+          then:
+            - component.update: oled
+
+  # Rückmeldung einblenden (z. B. "Licht an")
+  - id: show_toast
+    mode: restart
+    parameters:
+      msg: string
+    then:
+      - lambda: |-
+          id(toast) = msg;
+          id(toast_until) = millis() + ${toast_ms};
+      - component.update: oled
+      - delay: ${toast_ms}ms
+      - component.update: oled
+
+  - id: wake_display
+    then:
+      - lambda: |-
+          id(asleep) = false;
+          id(dimmed) = false;
+          id(last_input) = millis();
+          id(oled).turn_on();
+          id(oled).set_contrast(${brightness_full} / 100.0f);
+      - component.update: oled
+
+  # Zentrale Tastenlogik. Entscheidet, was passiert, und setzt act_code.
+  # act_code: 11/12/13 = Startseite Taste 1/2/3, 21/22/23 = Heizung Taste 1/2/3,
+  #           98 = offline, 99 = Seite deaktiviert, 0 = nur Navigation
+  - id: handle_button
+    mode: queued
+    max_runs: 4
+    parameters:
+      btn: int
+      longp: bool
+    then:
+      - if:
+          condition:
+            # Display aus: erste Berührung weckt nur auf
+            lambda: "return id(asleep);"
+          then:
+            - script.execute: wake_display
+          else:
+            - lambda: |-
+                id(act_code) = 0;
+                id(last_input) = millis();
+                if (id(dimmed)) {
+                  id(dimmed) = false;
+                  id(oled).set_contrast(${brightness_full} / 100.0f);
+                }
+                // Ereignis an Home Assistant
+                const char *kind = longp ? "long" : "short";
+                if (btn == 1) id(evt_b1).trigger(kind);
+                else if (btn == 2) id(evt_b2).trigger(kind);
+                else id(evt_b3).trigger(kind);
+
+                const bool enabled[4] = {true, ${page_heating_enabled},
+                                         ${page_energy_enabled}, ${page_info_enabled}};
+                int &pg = id(page);
+                if (pg == 0) {
+                  // Schalter "Nur Events" / "Nur Events lang" (input.yaml):
+                  // dann nur das Ereignis oben, keine eingebaute Aktion
+                  if (longp) {
+                    if (id(events_only_long).state) {}
+                    else if (enabled[btn]) { pg = btn; id(sub) = 0; id(graph_mode) = false; }
+                    else id(act_code) = 99;
+                  } else if (!id(events_only).state) {
+                    id(act_code) = 10 + btn;
+                  }
+                } else if (longp) {
+                  pg = 0;                               // zurück zur Startseite
+                } else if (pg == 1) {
+                  id(act_code) = 20 + btn;              // Heizung -0.5 / an-aus / +0.5
+                } else {
+                  const int n = pg == 2 ? ${energy_views} : ${info_views};  // Ansichten auf Strom/Info
+                  if (btn == 1) { id(sub) = (id(sub) + n - 1) % n; id(graph_mode) = false; }
+                  else if (btn == 3) { id(sub) = (id(sub) + 1) % n; id(graph_mode) = false; }
+                  else if (pg == 2) id(graph_mode) = !id(graph_mode);
+                  else if (id(sub) == ${info_view_room}) id(graph_mode) = !id(graph_mode);  // Temperatur <-> Feuchte
+                  else id(sub) = 0;
+                }
+                // Aktionen brauchen Home Assistant
+                if (id(act_code) > 0 && id(act_code) < 90 && !id(ha_status).state)
+                  id(act_code) = 98;
+            - if:
+                condition: { lambda: "return id(act_code) == 11;" }
+                then: [script.execute: act_button_1]
+            - if:
+                condition: { lambda: "return id(act_code) == 12;" }
+                then: [script.execute: act_button_2]
+            - if:
+                condition: { lambda: "return id(act_code) == 13;" }
+                then: [script.execute: act_heat_quick]
+            - if:
+                condition: { lambda: "return id(act_code) == 21;" }
+                then: [script.execute: act_heat_minus]
+            - if:
+                condition: { lambda: "return id(act_code) == 22;" }
+                then: [script.execute: act_heat_toggle]
+            - if:
+                condition: { lambda: "return id(act_code) == 23;" }
+                then: [script.execute: act_heat_plus]
+            - if:
+                condition: { lambda: "return id(act_code) == 98;" }
+                then:
+                  - script.execute: { id: show_toast, msg: "Offline" }
+            - if:
+                condition: { lambda: "return id(act_code) == 99;" }
+                then:
+                  - script.execute: { id: show_toast, msg: "Seite aus" }
+            - script.execute: redraw
+
+interval:
+  # Dimmen, Abschalten, automatisch zurück zur Startseite
+  - interval: 1s
+    then:
+      - lambda: |-
+          const uint32_t idle = millis() - id(last_input);
+          if (!id(asleep)) {
+            if (${off_after_s} > 0 && idle > ${off_after_s} * 1000UL) {
+              id(asleep) = true;
+              id(oled).turn_off();
+            } else if (!id(dimmed) && idle > ${dim_after_s} * 1000UL) {
+              id(dimmed) = true;
+              id(oled).set_contrast(${brightness_dim} / 100.0f);
+              id(redraw).execute();              // ggf. große Uhr zeigen
+            }
+          }
+          if (id(page) != 0 && idle > ${auto_back_s} * 1000UL) {
+            id(page) = 0;
+            id(sub) = 0;
+            id(graph_mode) = false;
+            id(redraw).execute();
+          }
+  # alle 5 Minuten 1 Pixel verschieben (Einbrennschutz)
+  - interval: 5min
+    then:
+      - lambda: |-
+          id(shift) = (id(shift) + 1) % 4;
+          id(redraw).execute();
+
+font:
+  - file: "gfonts://Inter@500"
+    id: f_m
+    size: 12
+    glyphsets: [GF_Latin_Core]
+    ignore_missing_glyphs: true
+  - file: "gfonts://Inter@600"
+    id: f_b
+    size: 22
+    glyphs: " 0123456789:.,-+°%/kWhAUS"
+  # große Uhr im Ruhemodus
+  - file: "gfonts://Inter@600"
+    id: f_xl
+    size: 42
+    glyphs: " 0123456789:-"
+  - file: "gfonts://Silkscreen"
+    id: f_s
+    size: 8
+    glyphsets: [GF_Latin_Core]
+    ignore_missing_glyphs: true
+  - file:
+      type: web
+      url: "https://github.com/Templarian/MaterialDesign-Webfont/raw/v7.4.47/fonts/materialdesignicons-webfont.ttf"
+    id: f_i
+    size: 12
+    glyphs:
+      - "\U000F05A9"   # wifi
+      - "\U000F05AA"   # wifi-off
+      - "\U000F0238"   # fire
+      - "\U000F0084"   # battery-charging
+      - "\U000F008E"   # battery-outline
+      - "\U000F007A"   # battery-10
+      - "\U000F007C"   # battery-30
+      - "\U000F007E"   # battery-50
+      - "\U000F0080"   # battery-70
+      - "\U000F0082"   # battery-90
+      - "\U000F0079"   # battery (voll)
+      - "\U000F036D"   # microphone-off
+      - "\U000F036C"   # microphone
+  # Wettersymbole für die Vorschau
+  - file:
+      type: web
+      url: "https://github.com/Templarian/MaterialDesign-Webfont/raw/v7.4.47/fonts/materialdesignicons-webfont.ttf"
+    id: f_w
+    size: 20
+    glyphs:
+      - "\U000F0599"   # weather-sunny
+      - "\U000F0594"   # weather-night
+      - "\U000F0595"   # weather-partly-cloudy
+      - "\U000F0590"   # weather-cloudy
+      - "\U000F0591"   # weather-fog
+      - "\U000F0597"   # weather-rainy
+      - "\U000F0596"   # weather-pouring
+      - "\U000F0598"   # weather-snowy
+      - "\U000F067F"   # weather-snowy-rainy
+      - "\U000F0592"   # weather-hail
+      - "\U000F0593"   # weather-lightning
+      - "\U000F067E"   # weather-lightning-rainy
+      - "\U000F059D"   # weather-windy
+      - "\U000F002A"   # alert-outline (Unwetter)
+      - "\U000F02D6"   # help (keine Daten)
+
+# Raumklima-Verlauf (Info-Seite). Wird im Gerät gesammelt, startet nach einem
+# Neustart leer. 24 h auf 126 Pixel = ein Punkt alle ~11 min.
+graph:
+  - id: g_room_temp
+    duration: 24h
+    width: 126
+    height: 40
+    border: true
+    y_grid: 1.0
+    traces:
+      - sensor: room_temp
+        line_type: SOLID
+  - id: g_room_hum
+    duration: 24h
+    width: 126
+    height: 40
+    border: true
+    y_grid: 10.0
+    traces:
+      - sensor: room_hum
+        line_type: SOLID
+
+# Große Uhr, sobald das Display gedimmt wird (nur auf der Startseite).
+# Dauerhaft anzeigen: off_after_s "0" setzen (Display geht dann nie aus).
+switch:
+  - platform: template
+    id: idle_clock
+    name: "Große Uhr im Ruhemodus"
+    icon: mdi:clock-digital
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on: [script.execute: redraw]
+    on_turn_off: [script.execute: redraw]
+
+display:
+  - id: !extend oled
+    lambda: |-
+      if (id(asleep)) return;
+
+      static const int SX[4] = {0, 1, 2, 1};
+      const int dx = SX[id(shift) % 4];
+      const uint32_t now = millis();
+      const bool online = id(ha_status).state;
+      auto t = id(ha_time).now();
+      char b1[24], b2[24], b3[24];
+
+      // ---------- Hilfsfunktionen ----------
+      auto f_temp = [](float v, char *o, size_t n) {
+        if (std::isnan(v)) { snprintf(o, n, "--°"); return; }
+        if (fabsf(v) < 0.05f) v = 0.0f;
+        snprintf(o, n, "%.1f°", v);
+      };
+      auto f_pow = [](float w, char *o, size_t n, bool sign) {
+        if (std::isnan(w)) { snprintf(o, n, "--W"); return; }
+        if (fabsf(w) >= 1000.0f) snprintf(o, n, sign ? "%+.1fkW" : "%.1fkW", w / 1000.0f);
+        else snprintf(o, n, sign ? "%+.0fW" : "%.0fW", w);
+      };
+      auto f_kwh = [](float v, char *o, size_t n) {
+        if (std::isnan(v)) snprintf(o, n, "--kWh");
+        else if (v >= 100.0f) snprintf(o, n, "%.0fkWh", v);
+        else snprintf(o, n, "%.1fkWh", v);
+      };
+      auto cond_de = [](const std::string &c) -> const char * {
+        if (c == "sunny") return "Sonnig";
+        if (c == "clear-night") return "Klar";
+        if (c == "partlycloudy") return "Teils bewölkt";
+        if (c == "cloudy") return "Bewölkt";
+        if (c == "fog") return "Nebel";
+        if (c == "rainy") return "Regen";
+        if (c == "pouring") return "Starkregen";
+        if (c == "snowy") return "Schnee";
+        if (c == "snowy-rainy") return "Schneeregen";
+        if (c == "hail") return "Hagel";
+        if (c == "lightning" || c == "lightning-rainy") return "Gewitter";
+        if (c == "windy" || c == "windy-variant") return "Windig";
+        if (c == "exceptional") return "Unwetter";
+        return "--";
+      };
+      // Wettersymbol (MDI) zum HA-Zustand, für die Vorschau
+      auto wx_icon = [](const char *c) -> const char * {
+        const std::string s(c);
+        if (s == "sunny") return "\U000F0599";
+        if (s == "clear-night") return "\U000F0594";
+        if (s == "partlycloudy") return "\U000F0595";
+        if (s == "cloudy") return "\U000F0590";
+        if (s == "fog") return "\U000F0591";
+        if (s == "rainy") return "\U000F0597";
+        if (s == "pouring") return "\U000F0596";
+        if (s == "snowy") return "\U000F0598";
+        if (s == "snowy-rainy") return "\U000F067F";
+        if (s == "hail") return "\U000F0592";
+        if (s == "lightning") return "\U000F0593";
+        if (s == "lightning-rainy") return "\U000F067E";
+        if (s == "windy" || s == "windy-variant") return "\U000F059D";
+        if (s == "exceptional") return "\U000F002A";
+        return "\U000F02D6";
+      };
+      // v2: Status-Symbole rechts oben (links neben WLAN bzw. Uhrzeit):
+      //   Mikro aus, Laden (USB + lädt), Akkustand nur im Akkubetrieb (Spec 8)
+      auto status_icons = [&](int right_x) {
+        int x = right_x;
+        if (id(mute_state).state) {
+          it.print(x + dx, 0, id(f_i), TextAlign::TOP_RIGHT, "\U000F036D");
+          x -= 14;
+        }
+        if (id(usb_present).state) {
+          if (id(charging).state)
+            it.print(x + dx, 0, id(f_i), TextAlign::TOP_RIGHT, "\U000F0084");
+        } else {
+          const float p = id(battery_pct).state;
+          const char *ic = "\U000F008E";
+          if (!std::isnan(p)) {
+            if (p >= 95) ic = "\U000F0079";
+            else if (p >= 80) ic = "\U000F0082";
+            else if (p >= 60) ic = "\U000F0080";
+            else if (p >= 40) ic = "\U000F007E";
+            else if (p >= 20) ic = "\U000F007C";
+            else if (p >= 8) ic = "\U000F007A";
+          }
+          // unter 8 % blinkt die leere Batterie
+          if (!(std::string(ic) == "\U000F008E" && (now / 700) % 2))
+            it.print(x + dx, 0, id(f_i), TextAlign::TOP_RIGHT, ic);
+        }
+      };
+      // Kopfzeile: Titel links, rechts Uhrzeit bzw. Seitenzähler, offline: Symbol
+      auto header = [&](const char *title, const char *right) {
+        it.print(dx, -2, id(f_m), TextAlign::TOP_LEFT, title);
+        if (!online) {
+          if ((now / 700) % 2) it.print(126 + dx, 0, id(f_i), TextAlign::TOP_RIGHT, "\U000F05AA");
+        } else if (right != nullptr) {
+          it.print(126 + dx, -2, id(f_m), TextAlign::TOP_RIGHT, right);
+        }
+      };
+      // Beschriftung unten, jeweils mittig über der Taste; gedrückt = invertiert
+      auto labels = [&](const char *a, const char *b, const char *c) {
+        const char *L[3] = {a, b, c};
+        const int CX[3] = {18, 64, 110};
+        const bool P[3] = {id(btn1).state, id(btn2).state, id(btn3).state};
+        for (int i = 0; i < 3; i++) {
+          if (P[i]) it.filled_rectangle(CX[i] - 20 + dx, 55, 40, 9);
+          if (L[i][0]) it.print(CX[i] + dx, 54, id(f_s), P[i] ? COLOR_OFF : COLOR_ON,
+                                TextAlign::TOP_CENTER, L[i]);
+        }
+      };
+      // Standard-Ansicht: kleines Label, großer Wert, Zeile darunter (links/rechts)
+      auto value_view = [&](const char *label, const char *big, const char *left, const char *right) {
+        it.print(64 + dx, 12, id(f_s), TextAlign::TOP_CENTER, label);
+        it.print(64 + dx, 19, id(f_b), TextAlign::TOP_CENTER, big);
+        if (left) it.print(dx, 43, id(f_s), TextAlign::TOP_LEFT, left);
+        if (right) it.print(127 + dx - 1, 43, id(f_s), TextAlign::TOP_RIGHT, right);
+      };
+      auto offline_view = [&]() {
+        it.print(64 + dx, 20, id(f_m), TextAlign::TOP_CENTER, "Offline");
+        it.print(64 + dx, 38, id(f_s), TextAlign::TOP_CENTER, "VERBINDE ...");
+      };
+      char clock[8] = "--:--";
+      if (t.is_valid()) t.strftime(clock, sizeof(clock), "%H:%M");
+      char pg[12];
+      {
+        const int nv = id(page) == 2 ? ${energy_views} : ${info_views};
+        snprintf(pg, sizeof(pg), "%d/%d", (id(sub) % nv) + 1, nv);
+      }
+
+      if (id(dimmed) && id(page) == 0 && id(idle_clock).state) {
+        // =============================== GROSSE UHR (Ruhemodus, gedimmt)
+        static const char *WD[7] = {"SO", "MO", "DI", "MI", "DO", "FR", "SA"};
+        const int dy = SX[(id(shift) + 1) % 4];
+        it.print(64 + dx, 2 + dy, id(f_xl), TextAlign::TOP_CENTER, clock);
+        if (t.is_valid()) {
+          f_temp(id(ha_out).state, b1, sizeof(b1));
+          it.printf(64 + dx, 52 + dy, id(f_s), TextAlign::TOP_CENTER, "%s %02d.%02d.   %s",
+                    WD[(t.day_of_week - 1) % 7], t.day_of_month, t.month, online ? b1 : "OFFLINE");
+        }
+        if (id(mute_state).state) it.print(127, 0, id(f_i), TextAlign::TOP_RIGHT, "\U000F036D");
+      } else
+      switch (id(page)) {
+        // =============================== STARTSEITE
+        case 0: {
+          f_temp(id(ha_out).state, b1, sizeof(b1));
+          it.print(dx, -2, id(f_m), TextAlign::TOP_LEFT, b1);
+          it.print(126 + dx, 0, id(f_i), TextAlign::TOP_RIGHT, online ? "\U000F05A9" : "\U000F05AA");
+          status_icons(112);
+          it.print(64 + dx, 11, id(f_b), TextAlign::TOP_CENTER, clock);
+          if (!online) {
+            it.print(64 + dx, 40, id(f_s), TextAlign::TOP_CENTER, "OFFLINE");
+          } else {
+            // Zustand über jeder Taste
+            const std::string &ls = id(ha_light).state;
+            it.print(18 + dx, 40, id(f_s), TextAlign::TOP_CENTER,
+                     ls == "on" ? "AN" : (ls == "off" ? "AUS" : "--"));
+            const std::string &cs = id(ha_cover).state;
+            const float pos = id(ha_cover_pos).state;
+            if (cs == "opening" || cs == "closing") snprintf(b2, sizeof(b2), "FÄHRT");
+            else if (!std::isnan(pos)) snprintf(b2, sizeof(b2), "%.0f%%", pos);
+            else if (cs == "closed") snprintf(b2, sizeof(b2), "ZU");
+            else if (cs == "open") snprintf(b2, sizeof(b2), "AUF");
+            else snprintf(b2, sizeof(b2), "--");
+            it.print(64 + dx, 40, id(f_s), TextAlign::TOP_CENTER, b2);
+            const std::string &hm = id(ha_clim_mode).state;
+            if (hm == "off") snprintf(b3, sizeof(b3), "AUS");
+            else if (hm.empty() || hm == "unavailable" || hm == "unknown") snprintf(b3, sizeof(b3), "--");
+            else f_temp(id(ha_clim_target).state, b3, sizeof(b3));
+            it.print(110 + dx, 40, id(f_s), TextAlign::TOP_CENTER, b3);
+          }
+          labels("${label_button_1}", "${label_button_2}", "${label_button_3}");
+          break;
+        }
+        // =============================== HEIZUNG
+        case 1: {
+          header("Heizung", clock);
+          if (!online) { offline_view(); }
+          else {
+            const std::string &hm = id(ha_clim_mode).state;
+            const bool off = hm == "off";
+            if (off) snprintf(b1, sizeof(b1), "AUS");
+            else f_temp(id(ha_clim_target).state, b1, sizeof(b1));
+            f_temp(id(ha_clim_current).state, b3, sizeof(b3));
+            char l[40];
+            snprintf(l, sizeof(l), "IST %s", b3);
+            const bool heating = id(ha_clim_action).state == "heating";
+            value_view("SOLL", b1, l, off ? "" : (heating ? "HEIZT" : "BEREIT"));
+            if (heating && !off) it.print(64 + dx + 34, 24, id(f_i), TextAlign::TOP_LEFT, "\U000F0238");
+          }
+          labels("-${temp_step}", "AN/AUS", "+${temp_step}");
+          break;
+        }
+        // =============================== STROM
+        case 2: {
+          if (id(graph_mode)) {
+            header("Verlauf 1 h", nullptr);
+            it.graph(dx, 13, id(g_energy));
+            it.print(126 + dx, 14, id(f_s), TextAlign::TOP_RIGHT, "LINIE=VERBR. PUNKTE=PV");
+            labels("<", "ZAHLEN", ">");
+            break;
+          }
+          static const char *TITLE[4] = {"Strom jetzt", "Strom heute", "Netz heute", "Akkus"};
+          header(TITLE[id(sub)], pg);
+          if (!online) { offline_view(); labels("<", "GRAFIK", ">"); break; }
+          char l[40], r[40];
+          switch (id(sub)) {
+            case 0:
+              f_pow(id(ha_power).state, b1, sizeof(b1), false);
+              f_pow(id(ha_pv).state, b2, sizeof(b2), false);
+              f_pow(id(ha_grid).state, b3, sizeof(b3), true);
+              snprintf(l, sizeof(l), "PV %s", b2);
+              snprintf(r, sizeof(r), "NETZ %s", b3);
+              value_view("VERBRAUCH", b1, l, r);
+              break;
+            case 1:
+              f_kwh(id(ha_energy_today).state, b1, sizeof(b1));
+              f_kwh(id(ha_pv_today).state, b2, sizeof(b2));
+              snprintf(l, sizeof(l), "PV %s", b2);
+              value_view("VERBRAUCH HEUTE", b1, l, nullptr);
+              break;
+            case 2:
+              f_kwh(id(ha_import_today).state, b1, sizeof(b1));
+              f_kwh(id(ha_export_today).state, b2, sizeof(b2));
+              snprintf(l, sizeof(l), "EINSPEISUNG %s", b2);
+              value_view("NETZBEZUG HEUTE", b1, l, nullptr);
+              break;
+            default: {
+              // ein oder zwei Akkus: "35%" bzw. "35/37%"
+              const float s1 = id(ha_soc1).state, s2 = id(ha_soc2).state;
+              char a[8], c[8];
+              if (std::isnan(s1)) snprintf(a, sizeof(a), "--"); else snprintf(a, sizeof(a), "%.0f", s1);
+              if (std::isnan(s2)) snprintf(c, sizeof(c), "--"); else snprintf(c, sizeof(c), "%.0f", s2);
+              if (${battery_count} >= 2) snprintf(b1, sizeof(b1), "%s/%s%%", a, c);
+              else snprintf(b1, sizeof(b1), "%s%%", a);
+              f_pow(id(ha_battery).state, b2, sizeof(b2), true);
+              snprintf(l, sizeof(l), "LEISTUNG %s", b2);
+              value_view("${battery_title}", b1, l, nullptr);
+              break;
+            }
+          }
+          labels("<", "GRAFIK", ">");
+          break;
+        }
+        // =============================== INFO
+        default: {
+          // Reihenfolge = Blätterreihenfolge; Index 3 = info_view_room (oben)
+          static const char *TITLE[${info_views}] = {"Wetter jetzt", "Vorschau", "Wetter morgen",
+                                                     "Raumklima", "Zuhause", "System"};
+          const int sv = id(sub) % ${info_views};
+          // Raumklima und System kommen vom Gerät selbst, gehen also auch offline
+          if (!online && sv != ${info_view_room} && sv != 5) {
+            header(TITLE[sv], pg); offline_view(); labels("<", "START", ">"); break;
+          }
+          if (sv == ${info_view_room}) {
+            // ---------- Raumklima-Verlauf (SHT40 im Gerät, letzte 24 h)
+            const bool hum = id(graph_mode);
+            const float v = hum ? id(room_hum).state : id(room_temp).state;
+            if (std::isnan(v)) snprintf(b1, sizeof(b1), "--");
+            else snprintf(b1, sizeof(b1), hum ? "%.0f%%" : "%.1f°", v);
+            header(hum ? "Feuchte 24h" : "Raum 24h", b1);
+            it.graph(dx, 13, hum ? id(g_room_hum) : id(g_room_temp));
+            labels("<", hum ? "TEMP" : "FEUCHTE", ">");
+            break;
+          }
+          header(TITLE[sv], pg);
+          switch (sv) {
+            case 0:
+              it.print(64 + dx, 11, id(f_m), TextAlign::TOP_CENTER, cond_de(id(ha_wx).state));
+              f_temp(id(ha_wx_temp).state, b1, sizeof(b1));
+              it.print(64 + dx, 22, id(f_b), TextAlign::TOP_CENTER, b1);
+              f_temp(id(ha_wx_tmin).state, b2, sizeof(b2));
+              f_temp(id(ha_wx_tmax).state, b3, sizeof(b3));
+              it.printf(dx, 45, id(f_s), TextAlign::TOP_LEFT, "MIN %s", b2);
+              it.printf(126 + dx, 45, id(f_s), TextAlign::TOP_RIGHT, "MAX %s", b3);
+              break;
+            case 1: {
+              // ---------- Vorschau: die nächsten 3 Tage nebeneinander
+              // Daten: Sensor "HA Dock Wetter Vorschau" aus dem HA-Paket,
+              // Format "zustand;max;min|zustand;max;min|zustand;max;min"
+              static const char *WD[7] = {"SO", "MO", "DI", "MI", "DO", "FR", "SA"};
+              const std::string &fc = id(ha_wx_fc).state;
+              size_t pos = 0;
+              for (int i = 0; i < 3; i++) {
+                const int cx = 21 + i * 43 + dx;
+                if (t.is_valid()) it.print(cx, 11, id(f_s), TextAlign::TOP_CENTER, WD[(t.day_of_week - 1 + i + 1) % 7]);
+                else it.print(cx, 11, id(f_s), TextAlign::TOP_CENTER, "--");
+                std::string day;
+                if (pos != std::string::npos && pos <= fc.size()) {
+                  const size_t end = fc.find('|', pos);
+                  day = fc.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
+                  pos = end == std::string::npos ? std::string::npos : end + 1;
+                }
+                char cond[24] = "";
+                int hi = 0, lo = 0;
+                const int got = sscanf(day.c_str(), "%23[^;];%d;%d", cond, &hi, &lo);
+                it.print(cx, 20, id(f_w), TextAlign::TOP_CENTER, got >= 1 ? wx_icon(cond) : "\U000F02D6");
+                if (got >= 3) it.printf(cx, 42, id(f_s), TextAlign::TOP_CENTER, "%d/%d", hi, lo);   // ohne ° damit "-12/-20" in die Spalte passt
+                else if (got == 2) it.printf(cx, 42, id(f_s), TextAlign::TOP_CENTER, "%d°", hi);
+                else it.print(cx, 42, id(f_s), TextAlign::TOP_CENTER, "--");
+              }
+              break;
+            }
+            case 2:
+              it.print(64 + dx, 11, id(f_m), TextAlign::TOP_CENTER, cond_de(id(ha_wx_mcond).state));
+              f_temp(id(ha_wx_mmax).state, b1, sizeof(b1));
+              it.print(64 + dx, 22, id(f_b), TextAlign::TOP_CENTER, b1);
+              f_temp(id(ha_wx_mmin).state, b2, sizeof(b2));
+              it.printf(dx, 45, id(f_s), TextAlign::TOP_LEFT, "MIN %s", b2);
+              it.printf(126 + dx, 45, id(f_s), TextAlign::TOP_RIGHT, "MAX %s", b1);
+              break;
+            case 4: {
+              const float p = id(ha_people).state;
+              if (std::isnan(p)) snprintf(b1, sizeof(b1), "--");
+              else snprintf(b1, sizeof(b1), "%.0f", p);
+              f_temp(id(ha_clim_current).state, b2, sizeof(b2));
+              char l[40];
+              snprintf(l, sizeof(l), "ZIMMER %s", b2);
+              value_view("PERSONEN DAHEIM", b1, l, nullptr);
+              break;
+            }
+            default: {
+              // v2: 4 Zeilen im kleinen Font, zusätzlich Akku und Raumklima
+              it.printf(dx, 12, id(f_s), TextAlign::TOP_LEFT, "HA: %s", online ? "VERBUNDEN" : "GETRENNT");
+              const float w = id(wifi_dbm).state;
+              if (std::isnan(w)) it.print(dx, 22, id(f_s), TextAlign::TOP_LEFT, "WLAN: --");
+              else it.printf(dx, 22, id(f_s), TextAlign::TOP_LEFT, "WLAN: %.0f DBM", w);
+              const float v = id(vbat).state, bp = id(battery_pct).state;
+              const char *src = id(usb_present).state ? (id(charging).state ? "LÄDT" : "USB") : "AKKU";
+              if (std::isnan(v) || std::isnan(bp)) it.printf(dx, 32, id(f_s), TextAlign::TOP_LEFT, "%s: --", src);
+              else it.printf(dx, 32, id(f_s), TextAlign::TOP_LEFT, "%s: %.0f%% %.2fV", src, bp, v);
+              const float rt = id(room_temp).state, rh = id(room_hum).state;
+              if (std::isnan(rt)) it.print(dx, 42, id(f_s), TextAlign::TOP_LEFT, "RAUM: --");
+              else it.printf(dx, 42, id(f_s), TextAlign::TOP_LEFT, "RAUM: %.1f° %.0f%%", rt, rh);
+              const float u = id(ha_updates).state;
+              if (std::isnan(u)) it.print(127 + dx - 1, 12, id(f_s), TextAlign::TOP_RIGHT, "UPD --");
+              else it.printf(127 + dx - 1, 12, id(f_s), TextAlign::TOP_RIGHT, "UPD %.0f", u);
+              break;
+            }
+          }
+          labels("<", "START", ">");
+          break;
+        }
+      }
+
+      // ---------- v2: Assist-Einblendung ----------
+      {
+        static const char *VA[] = {"", "Höre zu ...", "Moment ...", "Antwort", "", "", "", "", "", "Fehler"};
+        const int ph = id(va_phase);
+        if (ph > 0 && ph <= 9 && VA[ph][0]) {
+          it.filled_rectangle(8, 17, 112, 24, COLOR_OFF);
+          it.rectangle(8, 17, 112, 24, COLOR_ON);
+          it.print(64, 22, id(f_m), TextAlign::TOP_CENTER, VA[ph]);
+        }
+      }
+
+      // ---------- Rückmeldung (Toast) über allem ----------
+      if (!id(toast).empty() && (int32_t) (id(toast_until) - now) > 0) {
+        it.filled_rectangle(8, 17, 112, 24, COLOR_ON);
+        it.print(64, 22, id(f_m), COLOR_OFF, TextAlign::TOP_CENTER, id(toast).c_str());
+      }

@@ -1,0 +1,8 @@
+# Display 0,96" SSD1306 128x64, I²C (wie v2.0). Anschluss: J6 (Qwiic).
+display:
+  - platform: ssd1306_i2c
+    id: oled
+    model: ${display_model}
+    address: ${display_address}
+    rotation: ${display_rotation}
+    update_interval: never           # gezeichnet wird über das Script "redraw"

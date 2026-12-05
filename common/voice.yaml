@@ -1,0 +1,228 @@
+# =============================================================================
+#  HA Dock v2 – Sprachassistent, Mute, Verstärker, Status-LEDs
+#
+#  Wake Word läuft am Gerät (micro_wake_word), danach übernimmt die
+#  Assist-Pipeline von Home Assistant (STT -> Intent -> TTS).
+#  Hardware-Mute (Touchfeld oben) trennt die Mikrofon-Versorgung selbst.
+#  Die Firmware liest den Zustand nur und reagiert darauf:
+#  Wake Word aus, Status-LEDs rot, Hinweis im Display, PDM-Takt low (D-104).
+# =============================================================================
+
+substitutions:
+  wake_word_model: okay_nabu        # okay_nabu / hey_jarvis / hey_mycroft / alexa
+  wake_word_probability: "0.97"
+  amp_off_delay: 5s                 # Verstärker so lange nach dem letzten Ton an lassen
+
+globals:
+  # Assist-Phase für LEDs und Display:
+  # 0 bereit, 1 hört zu, 2 denkt nach, 3 antwortet, 9 Fehler
+  - id: va_phase
+    type: int
+    initial_value: "0"
+
+micro_wake_word:
+  id: mww
+  microphone:
+    microphone: mic
+    gain_factor: ${mic_gain_factor}
+  models:
+    - model: ${wake_word_model}
+      probability_cutoff: ${wake_word_probability}
+  on_wake_word_detected:
+    - if:
+        condition:
+          binary_sensor.is_off: mute_state
+        then:
+          - voice_assistant.start:
+              wake_word: !lambda return wake_word;
+
+media_player:
+  - platform: speaker
+    id: media_out
+    name: "Lautsprecher"
+    volume_initial: 0.5
+    volume_min: 0.2
+    volume_max: 1.0
+    announcement_pipeline:
+      speaker: spk_announce
+      format: FLAC
+      sample_rate: 48000
+      num_channels: 1                # Ansagen mono, der Mixer legt sie auf L und R
+    media_pipeline:
+      speaker: spk_media
+      format: FLAC
+      sample_rate: 48000
+      num_channels: 2
+    on_play:
+      - script.execute: amp_on
+    on_announcement:
+      - script.execute: amp_on
+    on_idle:
+      - script.execute: amp_off_later
+    on_pause:
+      - script.execute: amp_off_later
+
+voice_assistant:
+  id: va
+  microphone:
+    microphone: mic
+    gain_factor: ${mic_gain_factor}
+  media_player: media_out
+  micro_wake_word: mww
+  use_wake_word: false
+  noise_suppression_level: 2
+  auto_gain: 31dBFS
+  volume_multiplier: 2.0
+  on_listening:
+    - lambda: id(va_phase) = 1;
+    - script.execute: wake_display
+    - script.execute: status_update
+  on_stt_vad_end:
+    - lambda: id(va_phase) = 2;
+    - script.execute: status_update
+  on_tts_start:
+    - lambda: id(va_phase) = 3;
+    - script.execute: amp_on
+    - script.execute: status_update
+  on_end:
+    # Auf das Ende der Antwort warten, dann wieder auf das Wake Word hören
+    - wait_until:
+        not:
+          voice_assistant.is_running:
+    - lambda: id(va_phase) = 0;
+    - script.execute: status_update
+    - script.execute: redraw
+    - script.execute: mww_resume
+  on_error:
+    - lambda: id(va_phase) = 9;
+    - script.execute: status_update
+    - delay: 2s
+    - lambda: id(va_phase) = 0;
+    - script.execute: status_update
+    - script.execute: mww_resume
+  on_client_connected:
+    - script.execute: mww_resume
+  on_client_disconnected:
+    - voice_assistant.stop:
+    - micro_wake_word.stop:
+
+binary_sensor:
+  - id: !extend mute_state
+    on_press:
+      # stumm: alles stoppen, was das Mikrofon benutzt
+      - voice_assistant.stop:
+      - micro_wake_word.stop:
+      - lambda: id(va_phase) = 0;
+      - script.execute: { id: show_toast, msg: "Mikro aus" }
+      - script.execute: mic_pins_safe
+      - script.execute: status_update
+    on_release:
+      - script.execute: { id: show_toast, msg: "Mikro an" }
+      - script.execute: status_update
+      - script.execute: mww_resume
+
+script:
+  # Wake Word nur starten, wenn nicht stumm, HA verbunden und Assist frei
+  - id: mww_resume
+    mode: restart
+    then:
+      - delay: 300ms
+      - if:
+          condition:
+            and:
+              - binary_sensor.is_off: mute_state
+              - api.connected:
+              - not:
+                  voice_assistant.is_running:
+              - not:
+                  micro_wake_word.is_running:
+          then:
+            - micro_wake_word.start:
+
+  # D-104: Im Mute ist MIC_VDD aus. Nach dem Stoppen des Mikrofons den
+  # PDM-Takt (GPIO11) fest auf low legen, damit das stromlose Mikro nicht
+  # über seine Schutzdioden aus der Taktleitung versorgt wird (zusätzlich zu
+  # R19 = 1 kΩ). Beim nächsten Start übernimmt der I2S-Treiber den Pin wieder.
+  - id: mic_pins_safe
+    mode: restart
+    then:
+      - wait_until:
+          condition:
+            not:
+              microphone.is_capturing: mic
+          timeout: 2s
+      - delay: 100ms
+      - if:
+          condition:
+            binary_sensor.is_on: mute_state
+          then:
+            - lambda: |-
+                gpio_reset_pin(GPIO_NUM_11);
+                gpio_set_direction(GPIO_NUM_11, GPIO_MODE_OUTPUT);
+                gpio_set_level(GPIO_NUM_11, 0);
+
+  - id: amp_on
+    mode: restart
+    then:
+      - script.stop: amp_off_later
+      - switch.turn_on: amp_enable
+
+  - id: amp_off_later
+    mode: restart
+    then:
+      - delay: ${amp_off_delay}
+      - wait_until:
+          condition:
+            and:
+              - not:
+                  media_player.is_announcing: media_out
+              - not:
+                  media_player.is_playing: media_out
+              - not:
+                  voice_assistant.is_running:
+      - switch.turn_off: amp_enable
+
+  # Status-LEDs, Priorität von oben nach unten:
+  #   stumm          rot, ruhig
+  #   Fehler         rot, blinkt
+  #   hört zu        blau, pulsiert
+  #   denkt nach     violett, Lauflicht
+  #   antwortet      cyan, ruhig
+  #   Akku sehr leer LEDs aus (SK6812 braucht VDD >= 3,7 V, D-022)
+  #   lädt           orange, langsam pulsierend
+  #   sonst          aus
+  - id: status_update
+    mode: restart
+    then:
+      - lambda: |-
+          auto call = id(status_led).make_call();
+          const int ph = id(va_phase);
+          const bool usb = id(usb_present).state;
+          const float v = id(vbat).state;
+          const bool low = !usb && !std::isnan(v) && v < 3.65f;
+          if (id(mute_state).state) {
+            call.set_state(true); call.set_rgb(1.0, 0.0, 0.0);
+            call.set_brightness(0.25); call.set_effect("None");
+          } else if (ph == 9) {
+            call.set_state(true); call.set_rgb(1.0, 0.0, 0.0);
+            call.set_brightness(1.0); call.set_effect("Blinken");
+          } else if (ph == 1) {
+            call.set_state(true); call.set_rgb(0.0, 0.3, 1.0);
+            call.set_brightness(1.0); call.set_effect("Pulsieren");
+          } else if (ph == 2) {
+            call.set_state(true); call.set_rgb(0.6, 0.0, 1.0);
+            call.set_brightness(1.0); call.set_effect("Lauflicht");
+          } else if (ph == 3) {
+            call.set_state(true); call.set_rgb(0.0, 0.9, 0.8);
+            call.set_brightness(0.8); call.set_effect("None");
+          } else if (low) {
+            call.set_state(false);
+          } else if (usb && id(charging).state) {
+            call.set_state(true); call.set_rgb(1.0, 0.4, 0.0);
+            call.set_brightness(0.3); call.set_effect("Langsam pulsieren");
+          } else {
+            call.set_state(false);
+          }
+          call.perform();
+      - script.execute: redraw
+

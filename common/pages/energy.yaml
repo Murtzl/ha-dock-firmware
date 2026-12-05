@@ -1,0 +1,91 @@
+# =============================================================================
+#  HA Dock – Strom
+#  Ansichten (Taste 1/3 blättern, Taste 2 = Zahlen <-> Grafik):
+#    1 Jetzt:   Verbrauch, PV, Netz (+ Bezug / - Einspeisung)
+#    2 Heute:   Verbrauch heute, PV heute
+#    3 Netz:    Netzbezug heute, Einspeisung heute
+#    4 Akkus:   Ladestand 1 (und 2), Akku-Leistung
+#    Grafik:    Verbrauch und PV der letzten Stunde
+#  Nicht vorhandene Werte: Platzhalter stehen lassen -> Anzeige "--".
+# =============================================================================
+
+substitutions:
+  energy_power_entity: sensor.power_consumption        # W, aktueller Verbrauch
+  energy_pv_entity: sensor.pv_power                    # W, aktuelle PV-Leistung
+  energy_grid_entity: sensor.grid_power                # W, + = Bezug, - = Einspeisung
+  energy_battery_entity: sensor.battery_power          # W
+  energy_today_entity: sensor.energy_consumption_today # kWh, Verbrauch heute
+  energy_pv_today_entity: sensor.pv_energy_today       # kWh
+  energy_import_today_entity: sensor.grid_import_today # kWh
+  energy_export_today_entity: sensor.grid_export_today # kWh
+  battery_count: "1"                                   # 1 oder 2 Akkus
+  battery_1_soc_entity: sensor.battery_soc             # %
+  battery_2_soc_entity: sensor.battery_2_soc           # %
+  battery_title: "AKKU"                                # Überschrift der Akku-Ansicht
+
+sensor:
+  - platform: homeassistant
+    id: ha_power
+    entity_id: ${energy_power_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_pv
+    entity_id: ${energy_pv_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_grid
+    entity_id: ${energy_grid_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_battery
+    entity_id: ${energy_battery_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_energy_today
+    entity_id: ${energy_today_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_pv_today
+    entity_id: ${energy_pv_today_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_import_today
+    entity_id: ${energy_import_today_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_export_today
+    entity_id: ${energy_export_today_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_soc1
+    entity_id: ${battery_1_soc_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+  - platform: homeassistant
+    id: ha_soc2
+    entity_id: ${battery_2_soc_entity}
+    internal: true
+    on_value: [script.execute: redraw]
+
+# Verlauf der letzten Stunde (wird im Gerät gesammelt, startet nach einem
+# Neustart leer)
+graph:
+  - id: g_energy
+    duration: 1h
+    width: 126
+    height: 40
+    min_value: 0
+    border: true
+    traces:
+      - sensor: ha_power
+        line_type: SOLID
+      - sensor: ha_pv
+        line_type: DOTTED

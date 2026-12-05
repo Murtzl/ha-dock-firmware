@@ -1,0 +1,53 @@
+# =============================================================================
+#  HA Dock – Web-Installer-Firmware (ohne Zugangsdaten)
+#
+#  Ablauf für Käufer:
+#    1. Installer-Seite in Chrome/Edge öffnen, Gerät per USB-C flashen.
+#    2. WLAN direkt danach im Browser eingeben (Improv über USB).
+#       Alternativ: Hotspot "<Name> Setup" -> Captive Portal.
+#    3. Home Assistant findet das Gerät automatisch und vergibt beim
+#       Hinzufügen selbst den API-Schlüssel (D-110).
+#    4. Anpassen (Entities, Touch-Schwellen …): im ESPHome Builder "Übernehmen"
+#       (Adopt) klicken. Der Builder legt eine kurze YAML an, die diese Datei
+#       per dashboard_import aus dem öffentlichen Firmware-Repo lädt.
+#
+#  Updates kommen über die Update-Entity "Firmware" in Home Assistant
+#  (Manifest auf der Installer-Seite). Nach dem Übernehmen baut der
+#  ESPHome Builder selbst, die Update-Entity kann man dann ignorieren.
+# =============================================================================
+
+substitutions:
+  fw_version: "dev"                     # setzt die GitHub Action beim Release
+  installer_base_url: "https://murtzl.github.io/ha-dock-firmware"
+  installer_variant: ha-dock-242        # ha-dock-242 / ha-dock-096
+  import_repo: "github://Murtzl/ha-dock-firmware"
+
+esphome:
+  name_add_mac_suffix: true             # mehrere Docks im Netz ohne Namenskonflikt
+  project:
+    name: "ha-dock.ha-dock-v2"
+    version: ${fw_version}
+
+# Kein Schlüssel im Image: Home Assistant setzt ihn beim ersten Verbinden,
+# danach nimmt das Gerät nur noch verschlüsselte Verbindungen an.
+api:
+  encryption: {}
+
+ota:
+  - platform: esphome                   # Updates aus dem ESPHome Builder nach "Übernehmen"
+  - platform: http_request              # Updates über die Update-Entity
+
+# WLAN direkt nach dem Flashen im Browser eingeben
+improv_serial:
+
+http_request:
+  verify_ssl: true
+
+update:
+  - platform: http_request
+    name: "Firmware"
+    source: ${installer_base_url}/firmware/${installer_variant}/manifest.json
+
+dashboard_import:
+  package_import_url: ${import_repo}/${installer_variant}.yaml@main
+  import_full_config: false

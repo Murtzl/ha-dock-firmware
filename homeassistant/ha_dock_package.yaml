@@ -1,0 +1,157 @@
+# =============================================================================
+#  HA Dock – Home-Assistant-Paket
+#  Legt alles an, was die Info-Seite des HA Dock braucht:
+#    - Wetter: Min/Max heute und morgen, Zustand morgen (4 Zahlen + 1 Text)
+#    - Automation, die diese Werte alle 30 min aus der Vorhersage holt
+#    - Sensor "HA Dock Wetter Vorschau" (3 Tage für die Ansicht "Vorschau")
+#    - Sensor "HA Dock Updates verfuegbar" (Anzahl offener Updates)
+#  Die Entity-IDs passen direkt zu den Standardwerten in ha-dock.yaml.
+#
+#  Einrichtung (einmalig):
+#    1. Diese Datei nach /config/packages/ha_dock.yaml kopieren
+#       (Ordner "packages" ggf. anlegen, z. B. mit dem App "File editor").
+#    2. In /config/configuration.yaml einmalig ergänzen (falls noch nicht da):
+#         homeassistant:
+#           packages: !include_dir_named packages
+#    3. Entwicklerwerkzeuge/Tools -> YAML -> "Konfiguration prüfen", dann
+#       Home Assistant neu starten.
+#
+#  Andere Wetter-Entität? Unten jedes "weather.forecast_home" ersetzen (4x).
+# =============================================================================
+
+input_number:
+  ha_dock_wetter_heute_max:
+    name: HA Dock Wetter heute Max
+    min: -50
+    max: 60
+    step: 0.1
+    mode: box
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-chevron-up
+  ha_dock_wetter_heute_min:
+    name: HA Dock Wetter heute Min
+    min: -50
+    max: 60
+    step: 0.1
+    mode: box
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-chevron-down
+  ha_dock_wetter_morgen_max:
+    name: HA Dock Wetter morgen Max
+    min: -50
+    max: 60
+    step: 0.1
+    mode: box
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-chevron-up
+  ha_dock_wetter_morgen_min:
+    name: HA Dock Wetter morgen Min
+    min: -50
+    max: 60
+    step: 0.1
+    mode: box
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-chevron-down
+
+input_text:
+  ha_dock_wetter_morgen_zustand:
+    name: HA Dock Wetter morgen Zustand
+    max: 32
+    icon: mdi:weather-partly-cloudy
+
+template:
+  # 3-Tage-Vorschau ab morgen als ein kurzer Text, den das Gerät selbst zerlegt:
+  #   "zustand;max;min|zustand;max;min|zustand;max;min"  z. B. "rainy;9;3|sunny;12;1|cloudy;8;2"
+  - triggers:
+      - trigger: time_pattern
+        minutes: /30
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: weather.get_forecasts
+        target:
+          entity_id: weather.forecast_home
+        data:
+          type: daily
+        response_variable: prognose
+    sensor:
+      - name: HA Dock Wetter Vorschau
+        unique_id: ha_dock_wetter_vorschau
+        icon: mdi:weather-partly-cloudy
+        state: >-
+          {% set fc = prognose['weather.forecast_home'].forecast %}
+          {% set ns = namespace(tage=[]) %}
+          {% for d in fc if as_local(as_datetime(d.datetime)).date() > now().date() %}
+            {% if loop.index <= 3 %}
+              {% set lo = (d.templow | round(0) | int) if d.templow is defined else '' %}
+              {% set ns.tage = ns.tage + [d.condition ~ ';' ~ (d.temperature | round(0) | int) ~ ';' ~ lo] %}
+            {% endif %}
+          {% endfor %}
+          {{ ns.tage | join('|') }}
+  - sensor:
+      - name: HA Dock Updates verfuegbar
+        unique_id: ha_dock_updates_verfuegbar
+        icon: mdi:package-up
+        state_class: measurement
+        state: "{{ states.update | selectattr('state', 'eq', 'on') | list | count }}"
+
+automation:
+  - id: ha_dock_wetterprognose_aktualisieren
+    alias: HA Dock Wetterprognose aktualisieren
+    description: >-
+      Holt die Tagesprognose und speichert Min/Max für heute und morgen sowie
+      den Zustand morgen in den HA-Dock-Helfern.
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: /30
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: weather.get_forecasts
+        target:
+          entity_id: weather.forecast_home
+        data:
+          type: daily
+        response_variable: prognose
+      - variables:
+          fc: "{{ prognose['weather.forecast_home'].forecast }}"
+          heute: >-
+            {{ fc | selectattr('datetime', 'search', now().date() | string)
+                  | list | first | default(none) }}
+          morgen: >-
+            {{ fc | selectattr('datetime', 'search', (now().date() + timedelta(days=1)) | string)
+                  | list | first | default(none) }}
+      - if:
+          - condition: template
+            value_template: "{{ heute is not none and heute.templow is defined }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.ha_dock_wetter_heute_max
+            data:
+              value: "{{ heute.temperature }}"
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.ha_dock_wetter_heute_min
+            data:
+              value: "{{ heute.templow }}"
+      - if:
+          - condition: template
+            value_template: "{{ morgen is not none and morgen.templow is defined }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.ha_dock_wetter_morgen_max
+            data:
+              value: "{{ morgen.temperature }}"
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.ha_dock_wetter_morgen_min
+            data:
+              value: "{{ morgen.templow }}"
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ha_dock_wetter_morgen_zustand
+            data:
+              value: "{{ morgen.condition }}"

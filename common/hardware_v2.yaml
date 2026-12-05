@@ -1,0 +1,283 @@
+# =============================================================================
+#  HA Dock v2 – Hardware: Board, Pins, Busse, Sensoren, Audio, LEDs
+#  Alles, was von der v2-Platine abhängt, steht NUR hier.
+#  Pinout: hardware/docs/pinout.md (Quelle: tools/gen_schematic.py)
+#
+#  GPIO  Netz          Funktion
+#  4/5/6 TOUCH1..3     Faceplate-Touch (Kupfer-Pads auf der Lötseite, D-032)
+#  7     VBAT_SENSE    ADC1_CH6, Teiler 220k/220k -> Faktor 2
+#  8     USB_PRESENT   BQ24074 /PGOOD, low = USB da
+#  9     CHARGING      BQ24074 /CHG, low = lädt
+#  10    MUTE_STATE    TTP223 OUT, high = stumm (nur lesen, D-023)
+#  11/13 PDM_CLK/DATA  Mikrofon SPH0641LM4H-1 (PDM, D-014)
+#  14/15/16 BCLK/LRCLK/DIN  2 x MAX98357A (links/rechts über SD_MODE, D-020)
+#  17/18 SDA/SCL       I2C, 4 x Qwiic (OLED, SHT40, 2 frei)
+#  21    AMP_EN        high = beide Verstärker an
+#  38    LED_DATA      4 x SK6812MINI-E über Pegelwandler
+# =============================================================================
+
+substitutions:
+  # --- Display ---------------------------------------------------------------
+  display_model: "SSD1306 128x64"   # oder "SH1106 128x64"
+  display_address: "0x3C"
+  display_rotation: "0°"
+  # --- Touch (Kalibrierung: README, Abschnitt Touch) --------------------------
+  touch_setup_mode: "false"         # "true" = Rohwerte im Log, zum Einstellen
+  touch_threshold_1: "1500"         # D-102: Startwert, muss gemessen werden
+  touch_threshold_2: "1500"
+  touch_threshold_3: "1500"
+  # --- Akku ------------------------------------------------------------------
+  vbat_factor: "2.0"                # Teiler 220k/220k; mit Multimeter feinjustieren
+  # --- Mikrofon --------------------------------------------------------------
+  mic_channel: left                 # MIC1 SELECT = GND; kommt nichts an: right (D-103)
+  mic_gain_factor: "4"              # Pegelanhebung für Wake Word/Assist
+  # --- LEDs ------------------------------------------------------------------
+  led_max_brightness: "60%"
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  cpu_frequency: 240MHZ
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_ESP32S3_DATA_CACHE_64KB: "y"
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+      CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB: "y"
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG     # Logs über die USB-C-Buchse (natives USB)
+
+# ----------------------------------------------------------------- I2C -------
+i2c:
+  id: i2c_bus
+  sda: GPIO17
+  scl: GPIO18
+  frequency: 400kHz
+
+# Display: eigenes Paket je Display (common/display_096.yaml / display_242.yaml), v2.1 D-075
+
+# --------------------------------------------------------------- Touch -------
+# ESP32-S3: Der Rohwert STEIGT beim Berühren. threshold = Abstand zum Ruhewert,
+# ab dem "berührt" gilt. Ruhewert und Wert bei Berührung im Setup-Modus ablesen,
+# threshold auf etwa die Hälfte der Differenz setzen.
+esp32_touch:
+  setup_mode: ${touch_setup_mode}
+
+binary_sensor:
+  - platform: esp32_touch
+    id: btn1
+    name: "Taste 1 berührt"
+    disabled_by_default: true
+    pin: GPIO4
+    threshold: ${touch_threshold_1}
+    filters:
+      - delayed_on: 10ms
+  - platform: esp32_touch
+    id: btn2
+    name: "Taste 2 berührt"
+    disabled_by_default: true
+    pin: GPIO5
+    threshold: ${touch_threshold_2}
+    filters:
+      - delayed_on: 10ms
+  - platform: esp32_touch
+    id: btn3
+    name: "Taste 3 berührt"
+    disabled_by_default: true
+    pin: GPIO6
+    threshold: ${touch_threshold_3}
+    filters:
+      - delayed_on: 10ms
+
+  # --- Lader BQ24074 (Open-Drain, 10k Pull-up auf der Platine) ---------------
+  - platform: gpio
+    id: usb_present
+    name: "USB angeschlossen"
+    device_class: plug
+    pin:
+      number: GPIO8
+      inverted: true
+    filters:
+      - delayed_on_off: 200ms
+    on_state:
+      - script.execute: status_update
+      - script.execute: redraw
+  - platform: gpio
+    id: charging
+    name: "Lädt"
+    device_class: battery_charging
+    pin:
+      number: GPIO9
+      inverted: true
+    filters:
+      - delayed_on_off: 500ms
+    on_state:
+      - script.execute: status_update
+      - script.execute: redraw
+
+  # --- Hardware-Mute (TTP223, Push-Pull-Ausgang, nur lesen) -----------------
+  - platform: gpio
+    id: mute_state
+    name: "Mikrofon stumm"
+    icon: mdi:microphone-off
+    pin:
+      number: GPIO10
+      mode:
+        input: true
+    filters:
+      - delayed_on_off: 50ms
+    # Logik (Wake Word aus, LED, Display) in voice.yaml
+
+# ---------------------------------------------------------------- Akku -------
+sensor:
+  - platform: adc
+    id: vbat
+    name: "Akkuspannung"
+    pin: GPIO7
+    attenuation: 12db
+    update_interval: 2s
+    accuracy_decimals: 2
+    entity_category: diagnostic
+    filters:
+      - multiply: ${vbat_factor}
+      - sliding_window_moving_average:
+          window_size: 15
+          send_every: 15            # alle 30 s ein gemittelter Wert
+    on_value:
+      - script.execute: status_update
+
+  # LiPo-Entladekurve bei kleiner Last (D-105), linear dazwischen
+  - platform: copy
+    id: battery_pct
+    source_id: vbat
+    name: "Akku"
+    device_class: battery
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    filters:
+      - lambda: |-
+          static const float V[] = {3.30f, 3.45f, 3.60f, 3.68f, 3.73f, 3.77f,
+                                    3.81f, 3.86f, 3.92f, 3.98f, 4.06f, 4.15f};
+          static const float P[] = {0, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
+          const int n = sizeof(V) / sizeof(V[0]);
+          if (std::isnan(x)) return {};
+          if (x <= V[0]) return 0.0f;
+          if (x >= V[n - 1]) return 100.0f;
+          for (int i = 1; i < n; i++)
+            if (x < V[i]) return P[i - 1] + (P[i] - P[i - 1]) * (x - V[i - 1]) / (V[i] - V[i - 1]);
+          return 100.0f;
+    on_value:
+      - script.execute: redraw
+
+  # --- SHT40 im externen Sensor-Pod (Qwiic) ---------------------------------
+  - platform: sht4x
+    address: 0x44
+    update_interval: 30s
+    temperature:
+      id: room_temp
+      name: "Temperatur"
+    humidity:
+      id: room_hum
+      name: "Luftfeuchtigkeit"
+
+# ------------------------------------------------------- Verstärker ----------
+# AMP_EN low = beide MAX98357A im Shutdown (spart Ruhestrom, kein Rauschen).
+# Ein- und Ausschalten automatisch in voice.yaml.
+switch:
+  - platform: gpio
+    id: amp_enable
+    name: "Verstärker"
+    pin: GPIO21
+    restore_mode: ALWAYS_OFF
+    entity_category: diagnostic
+    disabled_by_default: true
+
+# --------------------------------------------------------------- Audio -------
+i2s_audio:
+  - id: i2s_mic                      # I2S0, PDM: Takt liegt auf dem LRCLK-Pin
+    i2s_lrclk_pin: GPIO11
+  - id: i2s_spk                      # I2S1, beide Verstärker parallel
+    i2s_bclk_pin: GPIO14
+    i2s_lrclk_pin: GPIO15
+
+microphone:
+  - platform: i2s_audio
+    id: mic
+    i2s_audio_id: i2s_mic
+    adc_type: external
+    pdm: true
+    i2s_din_pin: GPIO13
+    channel: ${mic_channel}
+    sample_rate: 16000
+    bits_per_sample: 16bit
+
+speaker:
+  # Hardware: Stereo, linker Verstärker = L, rechter = R (SD_MODE, D-020)
+  - platform: i2s_audio
+    id: spk_hw
+    i2s_audio_id: i2s_spk
+    dac_type: external
+    i2s_dout_pin: GPIO16
+    channel: stereo
+    sample_rate: 48000
+    bits_per_sample: 16bit
+    buffer_duration: 100ms
+  # Mixer: Ansagen (Assist, TTS) über laufender Musik
+  - platform: mixer
+    id: spk_mixer
+    output_speaker: spk_hw
+    num_channels: 2
+    source_speakers:
+      - id: spk_announce_mix
+        timeout: never
+      - id: spk_media_mix
+        timeout: never
+  - platform: resampler
+    id: spk_announce
+    output_speaker: spk_announce_mix
+  - platform: resampler
+    id: spk_media
+    output_speaker: spk_media_mix
+
+# ---------------------------------------------------------------- LEDs -------
+light:
+  - platform: esp32_rmt_led_strip
+    id: status_led
+    name: "Status-LEDs"
+    pin: GPIO38
+    num_leds: 4
+    chipset: SK6812
+    channel_colors: GRB
+    default_transition_length: 200ms
+    restore_mode: ALWAYS_OFF
+    color_correct: ["${led_max_brightness}", "${led_max_brightness}", "${led_max_brightness}"]
+    effects:
+      - pulse:
+          name: "Pulsieren"
+          transition_length: 600ms
+          update_interval: 600ms
+          min_brightness: 20%
+          max_brightness: 100%
+      - pulse:
+          name: "Langsam pulsieren"
+          transition_length: 1500ms
+          update_interval: 1500ms
+          min_brightness: 10%
+          max_brightness: 70%
+      - addressable_scan:
+          name: "Lauflicht"
+          move_interval: 120ms
+          scan_width: 1
+      - strobe:
+          name: "Blinken"
+          colors:
+            - state: true
+              duration: 250ms
+            - state: false
+              duration: 250ms

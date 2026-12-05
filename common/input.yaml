@@ -1,0 +1,105 @@
+# =============================================================================
+#  HA Dock – Eingabe: kurzer Tipp / langer Druck je Taste
+#  Kurz  = Aktion (steht in der Beschriftung über der Taste)
+#  Lang  = Navigation (Unterseite öffnen bzw. zurück zur Startseite)
+#  Die eigentliche Entscheidung trifft das Script handle_button (pages.yaml).
+# =============================================================================
+
+substitutions:
+  long_press_ms: "700"
+
+binary_sensor:
+  - id: !extend btn1
+    on_press:
+      - script.execute: redraw
+    on_release:
+      - script.execute: redraw
+    on_multi_click:
+      # langer Druck: löst schon während des Haltens aus
+      - timing:
+          - ON for at least ${long_press_ms}ms
+        then:
+          - script.execute: { id: handle_button, btn: 1, longp: true }
+      - timing:
+          - ON for at most ${long_press_ms}ms
+          - OFF for at least 30ms
+        then:
+          - script.execute: { id: handle_button, btn: 1, longp: false }
+
+  - id: !extend btn2
+    on_press:
+      - script.execute: redraw
+    on_release:
+      - script.execute: redraw
+    on_multi_click:
+      - timing:
+          - ON for at least ${long_press_ms}ms
+        then:
+          - script.execute: { id: handle_button, btn: 2, longp: true }
+      - timing:
+          - ON for at most ${long_press_ms}ms
+          - OFF for at least 30ms
+        then:
+          - script.execute: { id: handle_button, btn: 2, longp: false }
+
+  - id: !extend btn3
+    on_press:
+      - script.execute: redraw
+    on_release:
+      - script.execute: redraw
+    on_multi_click:
+      - timing:
+          - ON for at least ${long_press_ms}ms
+        then:
+          - script.execute: { id: handle_button, btn: 3, longp: true }
+      - timing:
+          - ON for at most ${long_press_ms}ms
+          - OFF for at least 30ms
+        then:
+          - script.execute: { id: handle_button, btn: 3, longp: false }
+
+# Jede Taste zusätzlich als Ereignis in Home Assistant (kurz/lang):
+# damit lassen sich in HA beliebige eigene Automationen bauen.
+event:
+  - platform: template
+    id: evt_b1
+    name: "Taste 1"
+    icon: mdi:gesture-tap-button
+    device_class: button
+    event_types: [short, long]
+  - platform: template
+    id: evt_b2
+    name: "Taste 2"
+    icon: mdi:gesture-tap-button
+    device_class: button
+    event_types: [short, long]
+  - platform: template
+    id: evt_b3
+    name: "Taste 3"
+    icon: mdi:gesture-tap-button
+    device_class: button
+    event_types: [short, long]
+
+# Eingebaute Aktionen abschalten, damit Home-Assistant-Automationen (z. B. der
+# Blueprint "HA Dock Tasten") die Tasten übernehmen. Die Ereignisse oben
+# kommen immer, egal wie die Schalter stehen. Beide werden über Neustarts gemerkt.
+#   Nur Events       an: kurzer Druck auf der Startseite = nur Ereignis,
+#                        kein Licht/Rollo/Heizen. Langer Druck öffnet weiter die Unterseiten.
+#   Nur Events lang  an: langer Druck auf der Startseite = nur Ereignis,
+#                        die Unterseiten sind dann nicht mehr erreichbar.
+#   Auf den Unterseiten (Heizung +/-, Blättern) ändern die Schalter nichts.
+switch:
+  - platform: template
+    id: events_only
+    name: "Nur Events"
+    icon: mdi:gesture-tap-hold
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+  - platform: template
+    id: events_only_long
+    name: "Nur Events lang"
+    icon: mdi:gesture-tap-hold
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF

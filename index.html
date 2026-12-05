@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HA Dock Installer</title>
+  <meta name="description" content="Flash the HA Dock firmware from your browser and connect it to Home Assistant.">
+  <script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
+  <style>
+    :root {
+      --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5b6573;
+      --line: #dde1e6; --accent: #03a9f4; --accent-ink: #ffffff; --warn-bg: #fff4e5; --warn: #8a5300;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #111418; --card: #1a1f25; --text: #e7eaee; --muted: #9aa4b1;
+        --line: #2c333b; --accent: #29b6f6; --accent-ink: #06141c; --warn-bg: #2d2412; --warn: #f2c27b;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text);
+      font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
+    header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+    h1 { font-size: 1.9rem; margin: 0; letter-spacing: -0.01em; }
+    h2 { font-size: 1.15rem; margin: 32px 0 12px; }
+    .lang button { background: none; border: 1px solid var(--line); color: var(--muted);
+      border-radius: 6px; padding: 2px 10px; cursor: pointer; font: inherit; font-size: .85rem; }
+    .lang button[aria-pressed="true"] { color: var(--text); border-color: var(--text); }
+    .lead { color: var(--muted); margin: 8px 0 0; }
+    .variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .variant { display: block; background: var(--card); border: 2px solid var(--line); border-radius: 12px;
+      padding: 16px; cursor: pointer; }
+    .variant:has(input:checked) { border-color: var(--accent); }
+    .variant input { margin-right: 8px; accent-color: var(--accent); }
+    .variant strong { font-size: 1.05rem; }
+    .variant small { display: block; color: var(--muted); margin-top: 4px; }
+    .install { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px;
+      margin-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .install .ver { color: var(--muted); font-size: .9rem; }
+    esp-web-install-button button[slot="activate"] { background: var(--accent); color: var(--accent-ink);
+      border: 0; border-radius: 8px; padding: 12px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+    .notice { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 12px 14px; margin: 0; }
+    ol { padding-left: 1.3em; } li { margin: 6px 0; }
+    details { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
+    summary { cursor: pointer; font-weight: 600; }
+    code { background: var(--line); padding: 1px 5px; border-radius: 4px; font-size: .9em; }
+    a { color: var(--accent); }
+    footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>HA Dock Installer</h1>
+    <div class="lang" role="group" aria-label="Language">
+      <button type="button" data-set-lang="en">EN</button>
+      <button type="button" data-set-lang="de">DE</button>
+    </div>
+  </header>
+  <p class="lead" data-i18n="lead">Flash the firmware over USB, enter your Wi-Fi, done. Home Assistant finds the dock on its own.</p>
+
+  <h2 data-i18n="pick">1. Pick your display</h2>
+  <div class="variants">
+    <label class="variant"><input type="radio" name="variant" value="ha-dock-242" checked>
+      <strong>2.42" OLED</strong><small>SSD1309 · 128 × 64</small></label>
+    <label class="variant"><input type="radio" name="variant" value="ha-dock-096">
+      <strong>0.96" OLED</strong><small>SSD1306 · 128 × 64 · Qwiic</small></label>
+  </div>
+
+  <h2 data-i18n="flash">2. Plug in and install</h2>
+  <div class="install">
+    <esp-web-install-button id="installer" manifest="firmware/ha-dock-242/manifest.json">
+      <button slot="activate" data-i18n="connect">Connect &amp; install</button>
+      <p slot="unsupported" class="notice" data-i18n="unsupported">Your browser can't talk to USB devices. Please use Chrome or Edge on a computer (not on iPhone/iPad or Firefox).</p>
+      <p slot="not-allowed" class="notice" data-i18n="notallowed">This page must be opened via https.</p>
+    </esp-web-install-button>
+    <span class="ver" id="version"></span>
+  </div>
+
+  <h2 data-i18n="steps">How it works</h2>
+  <ol>
+    <li data-i18n="s1">Connect the dock with a USB-C <b>data</b> cable (charging-only cables won't show up).</li>
+    <li data-i18n="s2">Click the button, pick the port (usually "USB JTAG/serial debug unit") and confirm. Choose <i>erase</i> on the first install.</li>
+    <li data-i18n="s3">After flashing, enter your Wi-Fi right here in the browser.</li>
+    <li data-i18n="s4">Home Assistant shows the new device under Settings → Devices &amp; services → <i>Discovered</i>. Click <i>Add</i>. Home Assistant sets the encryption key itself.</li>
+    <li data-i18n="s5">To set your own lights, covers and sensors: open the ESPHome Builder add-on and click <i>Adopt</i> on the dock. Then edit the substitutions there and install over Wi-Fi.</li>
+  </ol>
+
+  <h2 data-i18n="help">Trouble?</h2>
+  <details><summary data-i18n="h1q">No port shows up</summary>
+    <p data-i18n="h1a">Try another cable or port. Still nothing: hold <b>BOOT</b>, tap <b>RESET</b>, release BOOT. The chip is now in download mode, click the button again. Press RESET once more after flashing.</p></details>
+  <details><summary data-i18n="h2q">Wi-Fi step didn't appear</summary>
+    <p data-i18n="h2a">After about a minute the dock opens its own hotspot "HA Dock Setup". Join it with your phone and enter your Wi-Fi there.</p></details>
+  <details><summary data-i18n="h3q">Display stays dark or the image is shifted</summary>
+    <p data-i18n="h3a">Check that you picked the right display. After adopting in ESPHome you can change <code>display_address</code> (0x3C/0x3D) and <code>display_rotation</code>.</p></details>
+  <details><summary data-i18n="h4q">Updates</summary>
+    <p data-i18n="h4a">Until you adopt it, the dock offers new versions as a "Firmware" update in Home Assistant. After adopting, the ESPHome Builder builds and updates it.</p></details>
+
+  <footer>
+    <span data-i18n="foot">Firmware: ESPHome, MIT license.</span>
+    <a href="https://github.com/Murtzl/ha-dock-firmware">GitHub</a>
+  </footer>
+</main>
+
+<script>
+  const T = {
+    de: {
+      lead: "Firmware per USB aufspielen, WLAN eingeben, fertig. Home Assistant findet das Dock von selbst.",
+      pick: "1. Display wählen",
+      flash: "2. Anstecken und installieren",
+      connect: "Verbinden & installieren",
+      unsupported: "Dein Browser kann nicht mit USB-Geräten sprechen. Bitte Chrome oder Edge am Computer nehmen (nicht iPhone/iPad oder Firefox).",
+      notallowed: "Die Seite muss über https geöffnet werden.",
+      steps: "So geht's",
+      s1: "Dock mit einem USB-C-<b>Datenkabel</b> anstecken (reine Ladekabel tauchen nicht auf).",
+      s2: "Button klicken, Port wählen (meist „USB JTAG/serial debug unit“) und bestätigen. Beim ersten Mal <i>Löschen</i> (erase) wählen.",
+      s3: "Nach dem Flashen gleich hier im Browser das WLAN eingeben.",
+      s4: "Home Assistant zeigt das Gerät unter Einstellungen → Geräte &amp; Dienste → <i>Entdeckt</i>. <i>Hinzufügen</i> klicken. Den Schlüssel setzt Home Assistant selbst.",
+      s5: "Eigene Lichter, Rollos und Sensoren einstellen: im ESPHome Builder beim Dock auf <i>Übernehmen</i> (Adopt) klicken, dort die Substitutions anpassen und per WLAN installieren.",
+      help: "Probleme?",
+      h1q: "Es taucht kein Port auf",
+      h1a: "Anderes Kabel oder anderen USB-Port probieren. Immer noch nichts: <b>BOOT</b> halten, <b>RESET</b> kurz drücken, BOOT loslassen. Jetzt ist der Chip im Download-Modus, Button nochmal klicken. Nach dem Flashen einmal RESET drücken.",
+      h2q: "Der WLAN-Schritt kam nicht",
+      h2a: "Nach etwa einer Minute öffnet das Dock einen eigenen Hotspot „HA Dock Setup“. Mit dem Handy verbinden und dort das WLAN eintragen.",
+      h3q: "Display bleibt dunkel oder Bild ist verschoben",
+      h3a: "Prüfen, ob das richtige Display gewählt ist. Nach dem Übernehmen in ESPHome lassen sich <code>display_address</code> (0x3C/0x3D) und <code>display_rotation</code> ändern.",
+      h4q: "Updates",
+      h4a: "Solange das Dock nicht übernommen ist, bietet Home Assistant neue Versionen als Update „Firmware“ an. Nach dem Übernehmen baut und aktualisiert der ESPHome Builder.",
+      foot: "Firmware: ESPHome, MIT-Lizenz.",
+      version: "Version",
+    },
+  };
+  const EN = {};
+  document.querySelectorAll("[data-i18n]").forEach((el) => (EN[el.dataset.i18n] = el.innerHTML));
+  EN.version = "Version";
+
+  function setLang(lang) {
+    const dict = lang === "de" ? T.de : EN;
+    document.documentElement.lang = lang;
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const v = dict[el.dataset.i18n];
+      if (v !== undefined) el.innerHTML = v;
+    });
+    document.querySelectorAll("[data-set-lang]").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.setLang === lang)));
+    try { localStorage.setItem("hadock-lang", lang); } catch (e) {}
+    showVersion();
+  }
+
+  let currentVersion = "";
+  function showVersion() {
+    const label = (document.documentElement.lang === "de" ? T.de : EN).version;
+    document.getElementById("version").textContent = currentVersion ? `${label} ${currentVersion}` : "";
+  }
+
+  async function selectVariant(variant) {
+    const manifest = `firmware/${variant}/manifest.json`;
+    document.getElementById("installer").setAttribute("manifest", manifest);
+    try {
+      const r = await fetch(manifest, { cache: "no-store" });
+      currentVersion = r.ok ? (await r.json()).version : "";
+    } catch (e) { currentVersion = ""; }
+    showVersion();
+  }
+
+  document.querySelectorAll('input[name="variant"]').forEach((r) =>
+    r.addEventListener("change", () => selectVariant(r.value)));
+  document.querySelectorAll("[data-set-lang]").forEach((b) =>
+    b.addEventListener("click", () => setLang(b.dataset.setLang)));
+
+  let lang = "en";
+  try { lang = localStorage.getItem("hadock-lang") || ""; } catch (e) {}
+  if (!lang) lang = (navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
+  setLang(lang);
+  selectVariant(document.querySelector('input[name="variant"]:checked').value);
+</script>
+</body>
+</html>

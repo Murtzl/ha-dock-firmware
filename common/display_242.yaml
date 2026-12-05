@@ -1,0 +1,13 @@
+# Display 2,42" SSD1309 128x64, I²C (v2.1). Gleiche Auflösung wie 0,96" -> Seiten unverändert.
+# Anschluss: J6 (Qwiic: GND, 3V3, SDA=DIN, SCL=CLK) + RES-Draht an das GPIO-Lötpad IO12 (TP22).
+# Am Modul: die zwei 0-Ohm-Brücken von SPI auf I2C umlöten, CS an GND, DC an GND (Adresse 0x3C).
+display:
+  - platform: ssd1306_i2c
+    id: oled
+    # ESPHome kennt kein eigenes SSD1309-Modell; der SSD1309 versteht den SSD1306-Befehlssatz (D-075).
+    # Bild verschoben oder leer? -> "SSD1305 128x64" probieren.
+    model: "SSD1306 128x64"
+    address: ${display_address}
+    rotation: ${display_rotation}
+    reset_pin: GPIO12
+    update_interval: never           # gezeichnet wird über das Script "redraw"
