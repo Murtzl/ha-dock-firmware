@@ -1,0 +1,199 @@
+# =============================================================================
+#  HA Dock – Dashboard (English), D-164
+#  Built-in Home Assistant cards only (2024.10 or newer), no HACS cards.
+#
+#  SETUP
+#    1. Find your dock's prefix: Settings -> Devices & services -> ESPHome ->
+#       HA Dock -> click any entity -> cog. The entity ID looks like
+#       sensor.ha_dock_1a2b3c_akku -> prefix "ha_dock_1a2b3c_"
+#       (self-built with ha-dock-public.yaml: usually "ha_dock_v2_1_").
+#    2. Replace every "DOCK_" in this file with your prefix (editor: find and
+#       replace, all). The entity names stay German, that is fine.
+#    3. Settings -> Dashboards -> Add dashboard -> "New dashboard from scratch"
+#       -> open it -> pencil -> three dots -> "Raw configuration editor" ->
+#       replace everything with this file -> Save.
+#    Only a card instead of a whole dashboard: ha_dock_card_en.yaml.
+#
+#  Needs firmware 2.2: section "Message" (text.DOCK_nachricht,
+#  event.DOCK_nachricht). With older firmware delete that section.
+#  "Firmware" (update.DOCK_firmware) only exists after installing with the
+#  web installer.
+# =============================================================================
+title: HA Dock
+views:
+  - title: HA Dock
+    path: ha-dock
+    icon: mdi:tablet-dashboard
+    type: sections
+    max_columns: 4
+    sections:
+      # ------------------------------------------------------------ Status ---
+      - type: grid
+        cards:
+          - type: heading
+            heading: Status
+            icon: mdi:tablet-dashboard
+            badges:
+              - type: entity
+                entity: binary_sensor.DOCK_status
+                show_state: true
+                show_icon: true
+                color: green
+          - type: tile
+            entity: sensor.DOCK_akku
+            name: Battery
+            color: green
+          - type: tile
+            entity: binary_sensor.DOCK_ladt
+            name: Charging
+            color: orange
+          - type: tile
+            entity: binary_sensor.DOCK_usb_angeschlossen
+            name: USB power
+          - type: tile
+            entity: sensor.DOCK_wlan_signal
+            name: Wi-Fi
+          - type: history-graph
+            title: Battery 48 h
+            hours_to_show: 48
+            entities:
+              - entity: sensor.DOCK_akku
+                name: Battery
+          - type: tile
+            entity: sensor.DOCK_akkuspannung
+            name: Battery voltage
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.DOCK_laufzeit
+            name: Uptime
+            grid_options:
+              columns: 6
+
+      # ------------------------------------------------------ Room climate ---
+      - type: grid
+        cards:
+          - type: heading
+            heading: Room climate
+            icon: mdi:home-thermometer-outline
+          - type: tile
+            entity: sensor.DOCK_temperatur
+            name: Temperature
+            color: deep-orange
+          - type: tile
+            entity: sensor.DOCK_luftfeuchtigkeit
+            name: Humidity
+            color: blue
+          - type: history-graph
+            title: Last 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.DOCK_temperatur
+                name: Temperature
+              - entity: sensor.DOCK_luftfeuchtigkeit
+                name: Humidity
+
+      # ---------------------------------------------------- Voice assistant ---
+      - type: grid
+        cards:
+          - type: heading
+            heading: Voice assistant
+            icon: mdi:microphone-message
+          - type: tile
+            entity: assist_satellite.DOCK_assist_satellite
+            name: Assist
+            color: indigo
+          - type: tile
+            entity: binary_sensor.DOCK_mikrofon_stumm
+            name: Mic muted
+            color: red
+          - type: media-control
+            entity: media_player.DOCK_lautsprecher
+          - type: tile
+            entity: media_player.DOCK_lautsprecher
+            name: Volume
+            hide_state: true
+            features:
+              - type: media-player-volume-slider
+          - type: entities
+            title: Assist settings
+            entities:
+              - entity: select.DOCK_assistant
+                name: Assistant (pipeline)
+              - entity: select.DOCK_wake_word
+                name: Wake word
+              - entity: select.DOCK_finished_speaking_detection
+                name: Finished speaking detection
+
+      # ------------------------------------------------------------ Message ---
+      - type: grid
+        cards:
+          - type: heading
+            heading: Message on the display
+            icon: mdi:message-text-outline
+          - type: entities
+            entities:
+              - entity: text.DOCK_nachricht
+                name: Type text + Enter
+          - type: button
+            name: Test message
+            icon: mdi:message-badge-outline
+            show_state: false
+            grid_options:
+              columns: 6
+              rows: 2
+            tap_action:
+              action: perform-action
+              perform_action: text.set_value
+              target:
+                entity_id: text.DOCK_nachricht
+              data:
+                value: >-
+                  {"title":"Test","message":"Hello from the dashboard! Tap any button to close.","seconds":0,"chime":true,"led":true}
+          - type: button
+            name: Hide
+            icon: mdi:message-off-outline
+            show_state: false
+            grid_options:
+              columns: 6
+              rows: 2
+            tap_action:
+              action: perform-action
+              perform_action: text.set_value
+              target:
+                entity_id: text.DOCK_nachricht
+              data:
+                value: ""
+          - type: logbook
+            title: Acknowledged / buttons
+            hours_to_show: 24
+            target:
+              entity_id:
+                - event.DOCK_nachricht
+                - event.DOCK_taste_1
+                - event.DOCK_taste_2
+                - event.DOCK_taste_3
+
+      # ------------------------------------------------------------- Device ---
+      - type: grid
+        cards:
+          - type: heading
+            heading: Device
+            icon: mdi:cog-outline
+          - type: tile
+            entity: light.DOCK_status_leds
+            name: Status-LEDs
+            features:
+              - type: light-brightness
+          - type: entities
+            entities:
+              - entity: switch.DOCK_grosse_uhr_im_ruhemodus
+                name: Big clock when idle
+              - entity: switch.DOCK_nur_events
+                name: Events only (short press)
+              - entity: switch.DOCK_nur_events_lang
+                name: Events only (long press)
+              - entity: update.DOCK_firmware
+                name: Firmware
+              - entity: button.DOCK_neustart
+                name: Restart

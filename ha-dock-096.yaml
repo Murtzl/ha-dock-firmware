@@ -17,6 +17,7 @@ packages:
   hardware: !include common/hardware_v2.yaml
   display: !include common/display_096.yaml
   voice: !include common/voice.yaml
+  notify: !include common/notify.yaml       # Nachrichten aufs Display, Sprach-Timer
   input: !include common/input.yaml
   pages: !include common/pages.yaml
   page_home: !include common/pages/home.yaml

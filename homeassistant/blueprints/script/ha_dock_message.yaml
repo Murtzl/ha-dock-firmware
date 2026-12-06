@@ -1,0 +1,163 @@
+blueprint:
+  name: HA Dock – Show a message on the display
+  description: >-
+    Creates a script that shows a message on the **HA Dock** display, e.g.
+    from any automation: `action: script.ha_dock_message` with `title` and
+    `message`.
+
+
+    **On the dock:** the message fills the screen (title bar + up to three
+    lines), keeps the display awake and stays until someone taps any button
+    (or until *Seconds* run out). The tap only dismisses the message, it
+    triggers no button action. Optional: gong and yellow pulsing LEDs.
+
+
+    **Feedback:** the dock's event entity *Nachricht* fires `acknowledged`
+    (tapped) or `expired` (time ran out), so you can react to it.
+
+
+    **Optional:** read the message out loud on the dock's speaker with a TTS
+    engine of your choice.
+
+
+    Needs HA Dock firmware 2.2 or newer (entity *Nachricht*,
+    `text.<dock>_nachricht`).
+  domain: script
+  author: HA Dock
+  homeassistant:
+    min_version: "2024.10.0"
+  source_url: https://github.com/Murtzl/ha-dock-firmware/blob/main/homeassistant/blueprints/script/ha_dock_message.yaml
+  input:
+    dock_text:
+      name: HA Dock message entity
+      description: >-
+        The text entity *Nachricht* of your dock, e.g.
+        `text.ha_dock_nachricht`.
+      selector:
+        entity:
+          filter:
+            - integration: esphome
+              domain: text
+    default_seconds:
+      name: Default display time
+      description: Seconds until the message disappears by itself. 0 = until a button is tapped.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 3600
+          step: 5
+          unit_of_measurement: s
+          mode: box
+    default_chime:
+      name: Gong by default
+      default: true
+      selector:
+        boolean: {}
+    led:
+      name: Pulse the status LEDs
+      description: Yellow pulsing LEDs while the message is shown.
+      default: true
+      selector:
+        boolean: {}
+    tts_engine:
+      name: Read out loud with (optional)
+      description: >-
+        A TTS entity (e.g. Home Assistant Cloud, Piper). Leave empty to only
+        show the message.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: tts
+    dock_speaker:
+      name: Dock speaker (only for reading out loud)
+      description: The media player *Lautsprecher* of your dock.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - integration: esphome
+              domain: media_player
+
+mode: queued
+max: 5
+icon: mdi:message-text-outline
+
+fields:
+  title:
+    name: Title
+    description: Short title in the black bar (about 18 characters fit).
+    example: Washing machine
+    selector:
+      text: {}
+  message:
+    name: Message
+    description: Text, wrapped over up to 3 lines (about 60 characters fit).
+    required: true
+    example: Done – please empty it
+    selector:
+      text:
+        multiline: true
+  seconds:
+    name: Seconds
+    description: Override the default display time (0 = until tapped).
+    selector:
+      number:
+        min: 0
+        max: 3600
+        step: 5
+        unit_of_measurement: s
+        mode: box
+  chime:
+    name: Gong
+    description: Override the default gong setting.
+    selector:
+      boolean: {}
+
+variables:
+  dock_text: !input dock_text
+  default_seconds: !input default_seconds
+  default_chime: !input default_chime
+  led_on: !input led
+  tts_engine: !input tts_engine
+  dock_speaker: !input dock_speaker
+  # The dock entity takes at most 255 *bytes* (ESPHome counts UTF-8 bytes,
+  # umlauts take 2, emoji 4). Shorten the text step by step until the JSON
+  # fits; the byte count is estimated on the safe side.
+  payload: >-
+    {%- set t = title | default('', true) | string -%}
+    {%- set m = message | default('', true) | string -%}
+    {%- set s = (seconds if seconds is defined and seconds is not none else default_seconds) | int(0) -%}
+    {%- set c = (chime if chime is defined and chime is not none else default_chime) | bool -%}
+    {%- set ns = namespace(out='') -%}
+    {%- for n in [150, 130, 110, 90, 70, 50, 30, 0] -%}
+      {%- if ns.out == '' -%}
+        {%- set j = {'title': t[:[[n, 40] | min, 10] | max], 'message': m[:n],
+                     'seconds': s, 'chime': c, 'led': led_on | bool} | to_json -%}
+        {%- if (j | length) + (j | regex_findall('[^ -~]') | length)
+               + 2 * (j | regex_findall('[^ -~\u0080-\u07ff]') | length) <= 255 -%}
+          {%- set ns.out = j -%}
+        {%- endif -%}
+      {%- endif -%}
+    {%- endfor -%}
+    {{ ns.out }}
+
+sequence:
+  - action: text.set_value
+    target:
+      entity_id: "{{ dock_text }}"
+    data:
+      value: "{{ payload }}"
+  - if:
+      - condition: template
+        value_template: "{{ tts_engine | length > 0 and dock_speaker | length > 0 }}"
+    then:
+      - action: tts.speak
+        continue_on_error: true
+        target:
+          entity_id: "{{ tts_engine }}"
+        data:
+          media_player_entity_id: "{{ dock_speaker }}"
+          message: >-
+            {{ ((title ~ '. ') if title | default('', true) | length > 0 else '') ~ message }}

@@ -118,6 +118,12 @@ script:
                   id(dimmed) = false;
                   id(oled).set_contrast(${brightness_full} / 100.0f);
                 }
+                // Nachricht oder Timer-Alarm auf dem Display (notify.yaml):
+                // Antippen quittiert nur, keine Aktion, kein Tasten-Ereignis
+                if (id(msg_active)) {
+                  id(msg_clear).execute(1);
+                  return;
+                }
                 // Ereignis an Home Assistant
                 const char *kind = longp ? "long" : "short";
                 if (btn == 1) id(evt_b1).trigger(kind);
@@ -223,7 +229,7 @@ font:
   - file: "gfonts://Inter@600"
     id: f_xl
     size: 42
-    glyphs: " 0123456789:-"
+    glyphs: " 0123456789:-h"
   - file: "gfonts://Silkscreen"
     id: f_s
     size: 8
@@ -429,6 +435,15 @@ display:
       };
       char clock[8] = "--:--";
       if (t.is_valid()) t.strftime(clock, sizeof(clock), "%H:%M");
+      // Sprach-Timer (D-161): der mit der kürzesten Restzeit, "9:59" bzw. "1h05"
+      int tmr = -1, tmr_n = 0;
+      for (const auto &tm : id(va).get_timers()) {
+        tmr_n++;
+        if (tmr < 0 || (int) tm.seconds_left < tmr) tmr = (int) tm.seconds_left;
+      }
+      char tmr_s[12] = "";
+      if (tmr >= 3600) snprintf(tmr_s, sizeof(tmr_s), "%dh%02d", tmr / 3600, (tmr % 3600) / 60);
+      else if (tmr >= 0) snprintf(tmr_s, sizeof(tmr_s), "%d:%02d", tmr / 60, tmr % 60);
       char pg[12];
       {
         const int nv = id(page) == 2 ? ${energy_views} : ${info_views};
@@ -439,7 +454,7 @@ display:
         // =============================== GROSSE UHR (Ruhemodus, gedimmt)
         static const char *WD[7] = {"SO", "MO", "DI", "MI", "DO", "FR", "SA"};
         const int dy = SX[(id(shift) + 1) % 4];
-        it.print(64 + dx, 2 + dy, id(f_xl), TextAlign::TOP_CENTER, clock);
+        it.print(64 + dx, 2 + dy, id(f_xl), TextAlign::TOP_CENTER, tmr >= 0 ? tmr_s : clock);
         if (t.is_valid()) {
           f_temp(id(ha_out).state, b1, sizeof(b1));
           it.printf(64 + dx, 52 + dy, id(f_s), TextAlign::TOP_CENTER, "%s %02d.%02d.   %s",
@@ -454,7 +469,15 @@ display:
           it.print(dx, -2, id(f_m), TextAlign::TOP_LEFT, b1);
           it.print(126 + dx, 0, id(f_i), TextAlign::TOP_RIGHT, online ? "\U000F05A9" : "\U000F05AA");
           status_icons(112);
-          it.print(64 + dx, 11, id(f_b), TextAlign::TOP_CENTER, clock);
+          if (tmr >= 0) {
+            // Timer läuft: Restzeit groß, Uhrzeit klein rechts
+            it.print(64 + dx, 11, id(f_b), TextAlign::TOP_CENTER, tmr_s);
+            if (tmr_n > 1) it.printf(dx, 18, id(f_s), TextAlign::TOP_LEFT, "%d TIMER", tmr_n);
+            else it.print(dx, 18, id(f_s), TextAlign::TOP_LEFT, "TIMER");
+            it.print(126 + dx, 18, id(f_s), TextAlign::TOP_RIGHT, clock);
+          } else {
+            it.print(64 + dx, 11, id(f_b), TextAlign::TOP_CENTER, clock);
+          }
           if (!online) {
             it.print(64 + dx, 40, id(f_s), TextAlign::TOP_CENTER, "OFFLINE");
           } else {
@@ -648,6 +671,64 @@ display:
           labels("<", "START", ">");
           break;
         }
+      }
+
+      // ---------- Nachricht / Timer-Alarm (notify.yaml), ganzer Bildschirm ----------
+      if (id(msg_active)) {
+        it.filled_rectangle(0, 0, 128, 64, COLOR_OFF);
+        auto tw = [&](const std::string &s) -> int {
+          int x1, y1, w, h;
+          it.get_text_bounds(0, 0, s.c_str(), id(f_m), TextAlign::TOP_LEFT, &x1, &y1, &w, &h);
+          return w;
+        };
+        // längster Anfang von s, der in maxw passt (ohne UTF-8-Zeichen zu zerschneiden)
+        auto fit = [&](const std::string &s, int maxw) -> size_t {
+          size_t best = 0, k = 0;
+          while (k < s.size()) {
+            size_t n = k + 1;
+            while (n < s.size() && (s[n] & 0xC0) == 0x80) n++;
+            if (tw(s.substr(0, n)) > maxw) break;
+            best = k = n;
+          }
+          return best;
+        };
+        // Titelzeile invertiert
+        it.filled_rectangle(0, 0, 128, 13, COLOR_ON);
+        std::string ttl = id(msg_title).empty() ? std::string("Nachricht") : id(msg_title);
+        if (tw(ttl) > 124) ttl = ttl.substr(0, fit(ttl, 116)) + "...";
+        it.print(64, -1, id(f_m), COLOR_OFF, TextAlign::TOP_CENTER, ttl.c_str());
+        // Text: Wortumbruch auf max. 3 Zeilen, \n erzwingt neue Zeile
+        const std::string &b = id(msg_body);
+        std::vector<std::string> lines;
+        std::string cur;
+        size_t i = 0;
+        while (i < b.size() && lines.size() < 4) {
+          size_t j = b.find_first_of(" \n", i);
+          if (j == std::string::npos) j = b.size();
+          std::string word = b.substr(i, j - i);
+          const std::string cand = cur.empty() ? word : cur + " " + word;
+          if (tw(cand) <= 124) {
+            cur = cand;
+          } else {
+            if (!cur.empty()) lines.push_back(cur);
+            cur = word;
+            while (tw(cur) > 124 && lines.size() < 4) {   // überlanges Wort hart trennen
+              const size_t n = std::max<size_t>(1, fit(cur, 124));
+              lines.push_back(cur.substr(0, n));
+              cur = cur.substr(n);
+            }
+          }
+          if (j < b.size() && b[j] == '\n') { lines.push_back(cur); cur.clear(); }
+          i = j + 1;
+        }
+        if (!cur.empty()) lines.push_back(cur);
+        if (lines.size() > 3) {
+          lines.resize(3);
+          lines[2] = lines[2].substr(0, fit(lines[2], 112)) + "...";
+        }
+        for (size_t k = 0; k < lines.size(); k++)
+          it.print(64, 14 + 13 * k, id(f_m), TextAlign::TOP_CENTER, lines[k].c_str());
+        it.print(64, 56, id(f_s), TextAlign::TOP_CENTER, id(ringing) ? "TIPPEN = ALARM AUS" : "TIPPEN = OK");
       }
 
       // ---------- v2: Assist-Einblendung ----------

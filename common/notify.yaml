@@ -1,0 +1,202 @@
+# =============================================================================
+#  HA Dock – Nachrichten aufs Display und Sprach-Timer (D-160 bis D-163)
+#
+#  Nachricht anzeigen, drei Wege (alle landen im Script msg_show):
+#    1. Entity "Nachricht" (text.<gerät>_nachricht) auf einen Text setzen,
+#       z. B. im Dashboard oder per Aktion text.set_value. Leerer Text = weg.
+#       Statt Klartext geht auch JSON (so macht es der Blueprint):
+#         {"title":"Waschmaschine","message":"Fertig!","seconds":0,"chime":true,"led":true}
+#    2. Aktion esphome.<gerät>_nachricht            (titel, nachricht)
+#    3. Aktion esphome.<gerät>_nachricht_erweitert  (+ sekunden, ton, led)
+#       esphome.<gerät>_nachricht_aus blendet sie wieder aus.
+#  Die Nachricht bleibt stehen, bis jemand eine Taste antippt (oder bis
+#  "sekunden" um sind, 0 = bis Tipp). Solange hält sie das Display wach.
+#  Das Antippen schaltet nur die Nachricht weg, löst also keine Aktion aus.
+#  Ereignis "Nachricht" in HA: acknowledged (angetippt) / expired (Zeit um).
+#
+#  Timer per Sprache ("Stell einen Timer auf 10 Minuten"): Restzeit groß auf
+#  der Startseite, beim Ablauf Einblendung + Piepen bis zum Antippen (max. 3 min).
+# =============================================================================
+
+substitutions:
+  timer_ring_max_s: "180"          # Timer-Alarm hört spätestens nach so vielen Sekunden auf
+
+json:
+
+globals:
+  - id: msg_active
+    type: bool
+    initial_value: "false"
+  - id: msg_title
+    type: std::string
+    initial_value: '""'
+  - id: msg_body
+    type: std::string
+    initial_value: '""'
+  - id: msg_until                  # millis(), 0 = bis zum Antippen
+    type: uint32_t
+    initial_value: "0"
+  - id: msg_led                    # Status-LEDs pulsieren gelb, solange die Nachricht steht
+    type: bool
+    initial_value: "false"
+  - id: ringing                    # Timer abgelaufen, piept
+    type: bool
+    initial_value: "false"
+  - id: ring_since
+    type: uint32_t
+    initial_value: "0"
+
+media_player:
+  - id: !extend media_out
+    files:
+      - id: snd_message
+        file: sounds/nachricht.wav
+      - id: snd_timer
+        file: sounds/timer.wav
+
+api:
+  actions:
+    - action: nachricht
+      variables:
+        titel: string
+        nachricht: string
+      then:
+        - script.execute:
+            id: msg_show
+            title: !lambda "return titel;"
+            body: !lambda "return nachricht;"
+            seconds: 0
+            chime: false
+            led: true
+    - action: nachricht_erweitert
+      variables:
+        titel: string
+        nachricht: string
+        sekunden: int
+        ton: bool
+        led: bool
+      then:
+        - script.execute:
+            id: msg_show
+            title: !lambda "return titel;"
+            body: !lambda "return nachricht;"
+            seconds: !lambda "return sekunden;"
+            chime: !lambda "return ton;"
+            led: !lambda "return led;"
+    - action: nachricht_aus
+      then:
+        - script.execute: { id: msg_clear, reason: 0 }
+
+text:
+  - platform: template
+    id: msg_text
+    name: "Nachricht"
+    icon: mdi:message-text-outline
+    mode: text
+    max_length: 255
+    set_action:
+      - lambda: |-
+          std::string title, body;
+          int seconds = 0;
+          bool chime = false, led = true;
+          if (!x.empty() && x[0] == '{') {
+            const bool ok = json::parse_json(x, [&](JsonObject root) -> bool {
+              title = root["title"] | "";
+              body = root["message"] | "";
+              seconds = root["seconds"] | 0;
+              chime = root["chime"] | false;
+              led = root["led"] | true;
+              return true;
+            });
+            if (!ok) body = x;   // kaputtes JSON: so anzeigen, wie es kam
+          } else {
+            body = x;
+          }
+          if (title.empty() && body.empty()) id(msg_clear).execute(0);
+          else id(msg_show).execute(title, body, seconds, chime, led);
+
+event:
+  - platform: template
+    id: evt_msg
+    name: "Nachricht"
+    icon: mdi:message-check-outline
+    event_types: [acknowledged, expired]
+
+script:
+  # Nachricht einblenden
+  - id: msg_show
+    mode: restart
+    parameters:
+      title: string
+      body: string
+      seconds: int
+      chime: bool
+      led: bool
+    then:
+      - lambda: |-
+          id(msg_title) = title;
+          id(msg_body) = body;
+          id(msg_until) = seconds > 0 ? millis() + seconds * 1000UL : 0;
+          if (id(msg_until) == 0 && seconds > 0) id(msg_until) = 1;
+          id(msg_led) = led;
+          id(msg_active) = true;
+          id(msg_text).publish_state(body.empty() ? title : body);
+      - script.execute: wake_display
+      - script.execute: status_update
+      - if:
+          condition:
+            lambda: "return chime;"
+          then:
+            - media_player.speaker.play_on_device_media_file:
+                media_file: snd_message
+                announcement: true
+
+  # Nachricht ausblenden. reason: 0 = von HA, 1 = angetippt, 2 = Zeit um
+  - id: msg_clear
+    mode: queued
+    max_runs: 3
+    parameters:
+      reason: int
+    then:
+      - lambda: |-
+          const bool was = id(msg_active);
+          id(msg_active) = false;
+          id(msg_led) = false;
+          id(ringing) = false;
+          id(msg_text).publish_state("");
+          if (was && reason == 1) id(evt_msg).trigger("acknowledged");
+          if (was && reason == 2) id(evt_msg).trigger("expired");
+      - script.execute: status_update
+
+  # Timer-Alarm: Piepen alle 2,5 s, bis angetippt oder timer_ring_max_s um
+  - id: timer_ring
+    mode: restart
+    then:
+      - lambda: |-
+          id(ringing) = true;
+          id(ring_since) = millis();
+      - while:
+          condition:
+            lambda: "return id(ringing) && millis() - id(ring_since) < ${timer_ring_max_s} * 1000UL;"
+          then:
+            - media_player.speaker.play_on_device_media_file:
+                media_file: snd_timer
+                announcement: true
+            - delay: 2500ms
+      - if:
+          condition:
+            lambda: "return id(ringing);"
+          then:
+            # niemand hat getippt: Alarm aus, Hinweis bleibt stehen
+            - lambda: "id(ringing) = false;"
+            - script.execute: status_update
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (!id(msg_active)) return;
+          // Nachricht hält das Display wach (kein Dimmen, kein Abschalten)
+          id(last_input) = millis();
+          if (id(msg_until) != 0 && (int32_t) (millis() - id(msg_until)) >= 0)
+            id(msg_clear).execute(2);

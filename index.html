@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HA Dock Installer</title>
-  <meta name="description" content="Flash the HA Dock firmware from your browser and connect it to Home Assistant.">
+  <title>HA Dock – DIY voice &amp; touch panel for Home Assistant</title>
+  <meta name="description" content="HA Dock: a battery-powered, fully local voice and touch desk panel for Home Assistant. Custom PCB, 3D-printed case, ESPHome firmware. Flash it from your browser.">
   <script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
   <style>
     :root {
@@ -20,7 +20,7 @@
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--bg); color: var(--text);
       font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-    main { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
+    main { max-width: 960px; margin: 0 auto; padding: 32px 16px 64px; }
     header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
     h1 { font-size: 1.9rem; margin: 0; letter-spacing: -0.01em; }
     h2 { font-size: 1.15rem; margin: 32px 0 12px; }
@@ -48,20 +48,136 @@
     a { color: var(--accent); }
     footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
     [hidden] { display: none !important; }
-  </style>
+      /* Projektseite */
+    .narrow { max-width: 720px; }
+    nav.top { display: flex; gap: 16px; font-size: .95rem; }
+    nav.top a { color: var(--muted); text-decoration: none; }
+    nav.top a:hover { color: var(--text); }
+    .hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; align-items: center;
+      background: #171c2e; color: #e7eaee; border-radius: 16px; padding: 28px; margin-top: 20px; }
+    .hero h1 { font-size: 2.4rem; line-height: 1.15; }
+    .hero p { color: #b7c0cc; }
+    .hero img { width: 100%; height: auto; display: block; }
+    .cta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+    .btn { display: inline-block; border-radius: 8px; padding: 11px 18px; font-weight: 600; text-decoration: none; }
+    .btn.primary { background: var(--accent); color: var(--accent-ink); }
+    .btn.ghost { border: 1px solid #5b6573; color: #e7eaee; }
+    .btn.disabled { opacity: .6; pointer-events: none; }
+    .proto { margin-top: 16px; font-size: .9rem; background: #2d2412; color: #f2c27b; border-radius: 8px; padding: 10px 12px; }
+    .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .feature { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+    .feature h3 { margin: 0 0 6px; font-size: 1rem; }
+    .feature p { margin: 0; color: var(--muted); font-size: .95rem; }
+    .feature .tag { display: inline-block; font-size: .72rem; font-weight: 700; letter-spacing: .03em;
+      color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 0 5px; margin-left: 6px; vertical-align: 2px; }
+    .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; }
+    .gallery figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+    .gallery img { width: 100%; height: auto; display: block; }
+    .gallery figcaption { padding: 8px 12px; color: var(--muted); font-size: .9rem; }
+    .wide { grid-column: 1 / -1; }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+    .box h3 { margin: 0 0 8px; font-size: 1rem; }
+    .box ul { padding-left: 1.2em; margin: 0; } .box li { margin: 4px 0; }
+    .bp { display: flex; flex-direction: column; gap: 8px; }
+    .bp a img { height: 32px; vertical-align: middle; }
+    @media (max-width: 720px) {
+      .gallery { grid-template-columns: 1fr; }
+      .hero, .split { grid-template-columns: 1fr; }
+      .hero h1 { font-size: 1.9rem; }
+      nav.top { display: none; }
+    }
+</style>
 </head>
 <body>
 <main>
   <header>
-    <h1>HA Dock Installer</h1>
+    <strong style="font-size:1.15rem">HA Dock</strong>
+    <nav class="top" aria-label="Sections">
+      <a href="#features" data-i18n="navFeat">Features</a>
+      <a href="#install" data-i18n="navInst">Install firmware</a>
+      <a href="#build" data-i18n="navBuild">Build one</a>
+    </nav>
     <div class="lang" role="group" aria-label="Language">
       <button type="button" data-set-lang="en">EN</button>
       <button type="button" data-set-lang="de">DE</button>
     </div>
   </header>
+
+  <section class="hero">
+    <div>
+      <h1 data-i18n="heroTitle">A voice &amp; touch panel for Home Assistant you build yourself</h1>
+      <p data-i18n="heroLead">Say the wake word, set a pasta timer, read “Washing machine done” on the OLED until you tap it. Battery powered, ESPHome, fully local. Custom PCB and 3D-printed case.</p>
+      <div class="cta">
+        <a class="btn primary" href="#install" data-i18n="ctaInstall">Install firmware</a>
+        <a class="btn ghost" data-cults href="" data-i18n="ctaBuild">Get the build files</a>
+      </div>
+      <p class="proto" data-i18n="proto">Status: the design is finished and the firmware builds automatically, but no prototype has been built yet. The first builds are also the first real-world test.</p>
+    </div>
+    <img src="img/hero.webp" width="880" height="800" alt="HA Dock with the 2.42 inch OLED faceplate (render)">
+  </section>
+
+  <h2 id="features" data-i18n="featTitle">What it does</h2>
+  <div class="features">
+    <div class="feature"><h3 data-i18n="f1h">Local wake word</h3>
+      <p data-i18n="f1p">“Okay Nabu”, “Hey Jarvis” or “Hey Mycroft”, detected on the dock itself and switchable in Home Assistant without reflashing. Speech goes to your Assist pipeline (cloud or fully local).</p></div>
+    <div class="feature"><h3><span data-i18n="f2h">Voice timers</span><span class="tag">2.2</span></h3>
+      <p data-i18n="f2p">“Set a timer for 10 minutes”. The remaining time sits big on the screen, the dock rings and blinks when it's done. Tap any field to stop it.</p></div>
+    <div class="feature"><h3><span data-i18n="f3h">Messages on the display</span><span class="tag">2.2</span></h3>
+      <p data-i18n="f3p">Send text from any automation: title, up to three lines, optional chime and LED pulse. It stays until someone taps, and Home Assistant gets an “acknowledged” event back.</p></div>
+    <div class="feature"><h3 data-i18n="f4h">Three touch fields + hardware mute</h3>
+      <p data-i18n="f4p">Short and long press per field, mapped with a blueprint. A separate touch chip cuts power to the microphone: the ESP can't turn it back on.</p></div>
+    <div class="feature"><h3 data-i18n="f5h">Your home at a glance</h3>
+      <p data-i18n="f5p">Clock, heating, power usage, weather preview and room climate from the built-in SHT40 sensor in its own vented compartment.</p></div>
+    <div class="feature"><h3 data-i18n="f6h">Stereo, battery, USB-C</h3>
+      <p data-i18n="f6p">Two 28 mm speakers in sealed chambers, 2000 mAh LiPo with power-path charging, battery level on screen, four RGB status LEDs.</p></div>
+    <div class="feature"><h3><span data-i18n="f7h">Dashboard &amp; blueprints</span><span class="tag">2.2</span></h3>
+      <p data-i18n="f7p">A ready-made Home Assistant dashboard plus blueprints for the buttons, “notify on the display” and a “message to the dock” script. No YAML needed.</p></div>
+    <div class="feature"><h3 data-i18n="f8h">Two display sizes</h3>
+      <p data-i18n="f8p">Same board, same body: build it with the large 2.42" OLED or the small 0.96" OLED. Only the faceplate and one firmware line change.</p></div>
+  </div>
+
+  <h2 data-i18n="galTitle">Look inside</h2>
+  <div class="gallery">
+    <figure class="wide"><img src="img/dashboard.webp" width="1200" height="584" loading="lazy" alt="Home Assistant dashboard for the HA Dock">
+      <figcaption data-i18n="g1">The included dashboard: battery, room climate, Assist settings, messages (demo data).</figcaption></figure>
+    <figure><img src="img/two-displays.webp" width="1200" height="900" loading="lazy" alt="Both display variants side by side">
+      <figcaption data-i18n="g2">2.42" or 0.96" OLED, one body.</figcaption></figure>
+    <figure><img src="img/inside.webp" width="1200" height="900" loading="lazy" alt="Exploded view of the case and PCB">
+      <figcaption data-i18n="g3">Custom 4-layer PCB in a printed case.</figcaption></figure>
+    <figure><img src="img/board.webp" width="1200" height="900" loading="lazy" alt="Render of the HA Dock PCB">
+      <figcaption data-i18n="g4">Assembled by JLCPCB or soldered at home.</figcaption></figure>
+    <figure><img src="img/print.webp" width="1200" height="900" loading="lazy" alt="Print plate with all case parts">
+      <figcaption data-i18n="g5">One print plate, no supports.</figcaption></figure>
+  </div>
+  <p style="color:var(--muted);font-size:.85rem" data-i18n="renders">Images are renders. Photos of the first build will follow.</p>
+
+  <h2 id="build" data-i18n="buildTitle">Build one</h2>
+  <div class="split">
+    <div class="box">
+      <h3 data-i18n="freeH">Free, right here</h3>
+      <ul>
+        <li data-i18n="free1">ESPHome firmware (MIT) and this web installer</li>
+        <li data-i18n="free2">Home Assistant dashboard, package and blueprints</li>
+        <li data-i18n="free3">Updates in Home Assistant as long as the dock isn't adopted</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3 data-i18n="kitH">Build kit (Cults3D)</h3>
+      <ul>
+        <li data-i18n="kit1">PCB production files for JLCPCB (Gerber, BOM, CPL) and an LCSC parts list</li>
+        <li data-i18n="kit2">Case for both displays: ready 3MF plates, STL and STEP, wall mount, desk stands</li>
+        <li data-i18n="kit3">Step-by-step build guide in English and German, quick start, FAQ, test plan</li>
+      </ul>
+      <div class="cta"><a class="btn primary" data-cults href="" data-i18n="kitBtn">Build kit on Cults3D</a></div>
+    </div>
+  </div>
+
+  <div class="narrow">
+  <h2 id="install" data-i18n="instTitle">Install the firmware</h2>
   <p class="lead" data-i18n="lead">Flash the firmware over USB, enter your Wi-Fi, done. Home Assistant finds the dock on its own.</p>
 
-  <h2 data-i18n="pick">1. Pick your display</h2>
+  <h2 data-i18n="pick" style="font-size:1rem">1. Pick your display</h2>
   <div class="variants">
     <label class="variant"><input type="radio" name="variant" value="ha-dock-242" checked>
       <strong>2.42" OLED</strong><small>SSD1309 · 128 × 64</small></label>
@@ -69,7 +185,16 @@
       <strong>0.96" OLED</strong><small>SSD1306 · 128 × 64 · Qwiic</small></label>
   </div>
 
-  <h2 data-i18n="flash">2. Plug in and install</h2>
+  <h2 data-i18n="pickModule" style="font-size:1rem">2. Pick your ESP module</h2>
+  <div class="variants">
+    <label class="variant"><input type="radio" name="module" value="" checked>
+      <strong data-i18n="mod16">16 MB flash (N16R8)</strong><small data-i18n="mod16s">PCB v2.1 with ESP32-S3-WROOM-1U-N16R8</small></label>
+    <label class="variant"><input type="radio" name="module" value="hw22-">
+      <strong data-i18n="mod8">8 MB flash (N8R8)</strong><small data-i18n="mod8s">PCB HW v2.2, or any board with ESP32-S3-WROOM-1U-N8R8</small></label>
+  </div>
+  <p class="notice" data-i18n="modHint" style="margin-top:12px">Check the print on the module's metal shield. A 16 MB image does not start on an 8 MB module.</p>
+
+  <h2 data-i18n="flash" style="font-size:1rem">3. Plug in and install</h2>
   <div class="install">
     <esp-web-install-button id="installer" manifest="firmware/ha-dock-242/manifest.json">
       <button slot="activate" data-i18n="connect">Connect &amp; install</button>
@@ -98,18 +223,87 @@
   <details><summary data-i18n="h4q">Updates</summary>
     <p data-i18n="h4a">Until you adopt it, the dock offers new versions as a "Firmware" update in Home Assistant. After adopting, the ESPHome Builder builds and updates it.</p></details>
 
+  <h2 data-i18n="bpTitle">Blueprints</h2>
+  <p data-i18n="bpLead">Import them straight into Home Assistant:</p>
+  <div class="bp">
+    <span><a href="https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FMurtzl%2Fha-dock-firmware%2Fblob%2Fmain%2Fhomeassistant%2Fblueprints%2Fautomation%2Fha_dock_buttons.yaml"><img src="https://my.home-assistant.io/badges/blueprint_import.svg" alt="Import"></a>
+      <span data-i18n="bp1">Touch buttons (short and long press)</span></span>
+    <span><a href="https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FMurtzl%2Fha-dock-firmware%2Fblob%2Fmain%2Fhomeassistant%2Fblueprints%2Fautomation%2Fha_dock_notify.yaml"><img src="https://my.home-assistant.io/badges/blueprint_import.svg" alt="Import"></a>
+      <span data-i18n="bp2">Notify on the display (“when X happens, show it on the dock”)</span></span>
+    <span><a href="https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FMurtzl%2Fha-dock-firmware%2Fblob%2Fmain%2Fhomeassistant%2Fblueprints%2Fscript%2Fha_dock_message.yaml"><img src="https://my.home-assistant.io/badges/blueprint_import.svg" alt="Import"></a>
+      <span data-i18n="bp3">Script “Message to the dock”, callable from any automation</span></span>
+  </div>
+  </div>
+
   <footer>
     <span data-i18n="foot">Firmware: ESPHome, MIT license.</span>
-    <a href="https://github.com/Murtzl/ha-dock-firmware">GitHub</a>
+    <a href="https://github.com/Murtzl/ha-dock-firmware">GitHub</a><br>
+    <span data-i18n="unofficial">Unofficial community project, not affiliated with Home Assistant, ESPHome or Nabu Casa.</span>
   </footer>
 </main>
 
 <script>
   const T = {
     de: {
+      navFeat: "Funktionen",
+      navInst: "Firmware installieren",
+      navBuild: "Selbst bauen",
+      heroTitle: "Ein Sprach- und Touch-Panel für Home Assistant zum Selberbauen",
+      heroLead: "Wake Word sagen, Nudel-Timer stellen, „Waschmaschine fertig“ am OLED lesen, bis du draufdrückst. Mit Akku, ESPHome, komplett lokal. Eigene Platine, gedrucktes Gehäuse.",
+      ctaInstall: "Firmware installieren",
+      ctaBuild: "Baudateien holen",
+      proto: "Stand: Das Design ist fertig und die Firmware wird automatisch gebaut, ein Prototyp wurde aber noch nicht gebaut. Die ersten Nachbauten sind auch der erste echte Test.",
+      featTitle: "Was es kann",
+      f1h: "Lokales Wake Word",
+      f1p: "„Okay Nabu“, „Hey Jarvis“ oder „Hey Mycroft“, erkannt im Dock selbst und in Home Assistant umschaltbar, ohne neu zu flashen. Die Sprache geht an deine Assist-Pipeline (Cloud oder komplett lokal).",
+      f2h: "Timer per Sprache",
+      f2p: "„Stell einen Timer auf 10 Minuten“. Die Restzeit steht groß im Display, wenn er abläuft, klingelt und blinkt das Dock. Ein Tipp auf ein Touchfeld stellt ab.",
+      f3h: "Nachrichten aufs Display",
+      f3p: "Text aus jeder Automation schicken: Titel, bis zu drei Zeilen, wahlweise Gong und LED-Pulsieren. Bleibt stehen, bis jemand antippt, und Home Assistant bekommt ein „gelesen“-Event zurück.",
+      f4h: "Drei Touchfelder + Hardware-Mute",
+      f4p: "Kurz und lang drücken je Feld, belegt per Blueprint. Ein eigener Touch-Chip schaltet das Mikrofon stromlos, der ESP kann es nicht wieder einschalten.",
+      f5h: "Dein Zuhause auf einen Blick",
+      f5p: "Uhr, Heizung, Stromverbrauch, Wetter-Vorschau und Raumklima vom eingebauten SHT40 in einem eigenen belüfteten Fach.",
+      f6h: "Stereo, Akku, USB-C",
+      f6p: "Zwei 28-mm-Lautsprecher in geschlossenen Kammern, 2000-mAh-LiPo mit Power-Path-Laden, Akkustand im Display, vier RGB-Status-LEDs.",
+      f7h: "Dashboard & Blueprints",
+      f7p: "Ein fertiges Home-Assistant-Dashboard und Blueprints für die Tasten, „Benachrichtigung aufs Display“ und ein Skript „Nachricht aufs Dock“. Ganz ohne YAML.",
+      f8h: "Zwei Displaygrößen",
+      f8p: "Gleiche Platine, gleiches Gehäuse: mit dem großen 2,42\"-OLED oder dem kleinen 0,96\"-OLED. Nur die Front und eine Zeile Firmware ändern sich.",
+      galTitle: "Reingeschaut",
+      g1: "Das mitgelieferte Dashboard: Akku, Raumklima, Assist-Einstellungen, Nachrichten (Demodaten).",
+      g2: "2,42\"- oder 0,96\"-OLED, ein Gehäuse.",
+      g3: "Eigene 4-Lagen-Platine im gedruckten Gehäuse.",
+      g4: "Von JLCPCB bestückt oder zu Hause gelötet.",
+      g5: "Eine Druckplatte, keine Stützen.",
+      renders: "Die Bilder sind Renderings. Fotos vom ersten Aufbau folgen.",
+      buildTitle: "Selbst bauen",
+      freeH: "Kostenlos, hier",
+      free1: "ESPHome-Firmware (MIT) und dieser Web-Installer",
+      free2: "Home-Assistant-Dashboard, Paket und Blueprints",
+      free3: "Updates in Home Assistant, solange das Dock nicht übernommen ist",
+      kitH: "Baupaket (Cults3D)",
+      kit1: "Fertigungsdaten für JLCPCB (Gerber, BOM, CPL) und eine LCSC-Stückliste",
+      kit2: "Gehäuse für beide Displays: fertige 3MF-Platten, STL und STEP, Wandhalter, Tischständer",
+      kit3: "Bauanleitung Schritt für Schritt auf Deutsch und Englisch, Kurzanleitung, FAQ, Testplan",
+      kitBtn: "Baupaket auf Cults3D",
+      soon: "Baupaket folgt",
+      instTitle: "Firmware installieren",
+      bpTitle: "Blueprints",
+      bpLead: "Direkt in Home Assistant importieren:",
+      bp1: "Touch-Tasten (kurz und lang drücken)",
+      bp2: "Benachrichtigung aufs Display („wenn X passiert, zeig es am Dock“)",
+      bp3: "Skript „Nachricht aufs Dock“, aus jeder Automation aufrufbar",
+      unofficial: "Inoffizielles Community-Projekt, nicht verbunden mit Home Assistant, ESPHome oder Nabu Casa.",
       lead: "Firmware per USB aufspielen, WLAN eingeben, fertig. Home Assistant findet das Dock von selbst.",
       pick: "1. Display wählen",
-      flash: "2. Anstecken und installieren",
+      pickModule: "2. ESP-Modul wählen",
+      mod16: "16 MB Flash (N16R8)",
+      mod16s: "Platine v2.1 mit ESP32-S3-WROOM-1U-N16R8",
+      mod8: "8 MB Flash (N8R8)",
+      mod8s: "Platine HW v2.2 oder jede Platine mit ESP32-S3-WROOM-1U-N8R8",
+      modHint: "Steht auf dem Blechdeckel des Moduls. Ein 16-MB-Image startet auf einem 8-MB-Modul nicht.",
+      flash: "3. Anstecken und installieren",
       connect: "Verbinden & installieren",
       unsupported: "Dein Browser kann nicht mit USB-Geräten sprechen. Bitte Chrome oder Edge am Computer nehmen (nicht iPhone/iPad oder Firefox).",
       notallowed: "Die Seite muss über https geöffnet werden.",
@@ -135,6 +329,15 @@
   const EN = {};
   document.querySelectorAll("[data-i18n]").forEach((el) => (EN[el.dataset.i18n] = el.innerHTML));
   EN.version = "Version";
+  EN.soon = "Build kit coming soon";
+
+  // Cults3D-Link setzt build_site.py (--cults-url). Leer = noch nicht veröffentlicht.
+  const cultsLinks = [...document.querySelectorAll("[data-cults]")];
+  const cultsUrl = cultsLinks.length ? cultsLinks[0].getAttribute("href") : "";
+  const cultsReady = /^https:\/\//.test(cultsUrl);
+  cultsLinks.forEach((a) => {
+    if (!cultsReady) { a.removeAttribute("href"); a.classList.add("disabled"); a.dataset.i18n = "soon"; }
+  });
 
   function setLang(lang) {
     const dict = lang === "de" ? T.de : EN;
@@ -165,8 +368,14 @@
     showVersion();
   }
 
-  document.querySelectorAll('input[name="variant"]').forEach((r) =>
-    r.addEventListener("change", () => selectVariant(r.value)));
+  // Variante = Modul-Präfix + Display, z. B. ha-dock-242 (16 MB) oder ha-dock-hw22-242 (8 MB, D-207)
+  function chosenVariant() {
+    const disp = document.querySelector('input[name="variant"]:checked').value.replace("ha-dock-", "");
+    const mod = document.querySelector('input[name="module"]:checked').value;
+    return `ha-dock-${mod}${disp}`;
+  }
+  document.querySelectorAll('input[name="variant"], input[name="module"]').forEach((r) =>
+    r.addEventListener("change", () => selectVariant(chosenVariant())));
   document.querySelectorAll("[data-set-lang]").forEach((b) =>
     b.addEventListener("click", () => setLang(b.dataset.setLang)));
 
@@ -174,7 +383,7 @@
   try { lang = localStorage.getItem("hadock-lang") || ""; } catch (e) {}
   if (!lang) lang = (navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
   setLang(lang);
-  selectVariant(document.querySelector('input[name="variant"]:checked').value);
+  selectVariant(chosenVariant());
 </script>
 </body>
 </html>

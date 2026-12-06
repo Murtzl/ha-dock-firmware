@@ -9,8 +9,13 @@
 # =============================================================================
 
 substitutions:
+  # Drei Wake Words sind an Bord, aktiv ist eines. Umschalten ohne Neu-Flashen:
+  # HA -> Einstellungen -> Geräte -> HA Dock -> "Aktivierungswort" (D-163).
+  # Beim ersten Start gilt das erste. Die drei müssen verschieden sein.
   wake_word_model: okay_nabu        # okay_nabu / hey_jarvis / hey_mycroft / alexa
-  wake_word_probability: "0.97"
+  wake_word_model_2: hey_jarvis
+  wake_word_model_3: hey_mycroft
+  wake_word_probability: "0.97"     # gilt fürs erste, die anderen nehmen den Modell-Standard
   amp_off_delay: 5s                 # Verstärker so lange nach dem letzten Ton an lassen
 
 globals:
@@ -28,6 +33,8 @@ micro_wake_word:
   models:
     - model: ${wake_word_model}
       probability_cutoff: ${wake_word_probability}
+    - model: ${wake_word_model_2}
+    - model: ${wake_word_model_3}
   on_wake_word_detected:
     - if:
         condition:
@@ -102,6 +109,26 @@ voice_assistant:
     - script.execute: mww_resume
   on_client_connected:
     - script.execute: mww_resume
+  # Sprach-Timer (D-161): Anzeige liest id(va).get_timers() direkt,
+  # hier nur neu zeichnen bzw. beim Ablauf Hinweis + Piepen (notify.yaml)
+  on_timer_started:
+    - script.execute: wake_display
+  on_timer_updated:
+    - script.execute: redraw
+  on_timer_cancelled:
+    - script.execute: redraw
+  on_timer_tick:
+    - script.execute: redraw
+  on_timer_finished:
+    - script.execute:
+        id: msg_show
+        title: "Timer"
+        body: !lambda |-
+          return timer.name.empty() ? std::string("Zeit ist um") : timer.name + ": Zeit ist um";
+        seconds: 0
+        chime: false
+        led: true
+    - script.execute: timer_ring
   on_client_disconnected:
     - voice_assistant.stop:
     - micro_wake_word.stop:
@@ -188,7 +215,9 @@ script:
   #   hört zu        blau, pulsiert
   #   denkt nach     violett, Lauflicht
   #   antwortet      cyan, ruhig
+  #   Timer piept    weiß, blinkt
   #   Akku sehr leer LEDs aus (SK6812 braucht VDD >= 3,7 V, D-022)
+  #   Nachricht      gelb, pulsiert (wenn mit led gesendet)
   #   lädt           orange, langsam pulsierend
   #   sonst          aus
   - id: status_update
@@ -215,8 +244,14 @@ script:
           } else if (ph == 3) {
             call.set_state(true); call.set_rgb(0.0, 0.9, 0.8);
             call.set_brightness(0.8); call.set_effect("None");
+          } else if (id(ringing)) {
+            call.set_state(true); call.set_rgb(1.0, 1.0, 1.0);
+            call.set_brightness(1.0); call.set_effect("Blinken");
           } else if (low) {
             call.set_state(false);
+          } else if (id(msg_active) && id(msg_led)) {
+            call.set_state(true); call.set_rgb(1.0, 0.75, 0.0);
+            call.set_brightness(0.8); call.set_effect("Pulsieren");
           } else if (usb && id(charging).state) {
             call.set_state(true); call.set_rgb(1.0, 0.4, 0.0);
             call.set_brightness(0.3); call.set_effect("Langsam pulsieren");

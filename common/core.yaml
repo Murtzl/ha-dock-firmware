@@ -15,7 +15,7 @@ esphome:
   min_version: 2026.10.0
   project:
     name: "ha-dock.ha-dock-v2"
-    version: "2.1.1"
+    version: "2.2.0"
   on_boot:
     priority: -100
     then:

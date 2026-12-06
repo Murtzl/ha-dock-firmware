@@ -1,0 +1,43 @@
+# HA Dock – eine Karte für ein bestehendes Dashboard (Deutsch), D-164
+# Einfügen: Dashboard -> Stift -> Karte hinzufügen -> ganz unten "Manuell" ->
+# Inhalt einfügen. Vorher jedes "DOCK_" durch das Präfix deines Docks ersetzen
+# (z. B. "ha_dock_1a2b3c_", siehe ha_dock_dashboard_de.yaml).
+type: vertical-stack
+cards:
+  - type: heading
+    heading: HA Dock
+    icon: mdi:tablet-dashboard
+    badges:
+      - type: entity
+        entity: sensor.DOCK_akku
+        show_state: true
+        show_icon: true
+      - type: entity
+        entity: sensor.DOCK_temperatur
+        show_state: true
+        show_icon: true
+      - type: entity
+        entity: sensor.DOCK_luftfeuchtigkeit
+        show_state: true
+        show_icon: true
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+      - type: tile
+        entity: assist_satellite.DOCK_assist_satellite
+        name: Assist
+        color: indigo
+      - type: tile
+        entity: binary_sensor.DOCK_mikrofon_stumm
+        name: Mikro stumm
+        color: red
+  - type: tile
+    entity: media_player.DOCK_lautsprecher
+    name: Lautsprecher
+    features:
+      - type: media-player-volume-slider
+  - type: entities
+    entities:
+      - entity: text.DOCK_nachricht
+        name: Nachricht aufs Display

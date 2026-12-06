@@ -1,6 +1,6 @@
 {
   "name": "HA Dock v2.1 \u2013 0.96\" OLED",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "home_assistant_domain": "esphome",
   "new_install_prompt_erase": true,
   "builds": [
@@ -8,8 +8,8 @@
       "chipFamily": "ESP32-S3",
       "ota": {
         "path": "ha-dock-096.ota.bin",
-        "md5": "233764993f48dd5867b64ec412898172",
-        "summary": "HA Dock firmware 2.1.1"
+        "md5": "302ff96980fc6eb334f577a3beba7cd4",
+        "summary": "HA Dock firmware 2.2.0"
       },
       "parts": [
         {

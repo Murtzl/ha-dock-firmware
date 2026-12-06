@@ -1,0 +1,199 @@
+# =============================================================================
+#  HA Dock – Dashboard (Deutsch), D-164
+#  Nur Standard-Karten von Home Assistant (ab 2024.10), keine HACS-Karten.
+#
+#  EINRICHTEN
+#    1. Präfix deines Docks herausfinden: Einstellungen -> Geräte & Dienste ->
+#       ESPHome -> HA Dock -> eine Entity anklicken -> Zahnrad. Die Entity-ID
+#       sieht z. B. so aus: sensor.ha_dock_1a2b3c_akku -> Präfix "ha_dock_1a2b3c_"
+#       (selbst gebaut mit ha-dock-public.yaml: meist "ha_dock_v2_1_").
+#    2. In dieser Datei jedes "DOCK_" durch dein Präfix ersetzen
+#       (Editor: Suchen und Ersetzen, alle).
+#    3. Einstellungen -> Dashboards -> Dashboard hinzufügen -> "Neues Dashboard
+#       von Grund auf" -> öffnen -> Stift -> drei Punkte -> "Raw-Konfigurationseditor"
+#       -> alles ersetzen durch den Inhalt dieser Datei -> Speichern.
+#    Nur eine Karte statt eines Dashboards: ha_dock_card_de.yaml.
+#
+#  Was Firmware 2.2 braucht: Abschnitt "Nachricht" (text.DOCK_nachricht,
+#  event.DOCK_nachricht). Mit älterer Firmware diesen Abschnitt löschen.
+#  "Firmware" (update.DOCK_firmware) gibt es nur bei Installation über den
+#  Web-Installer.
+# =============================================================================
+title: HA Dock
+views:
+  - title: HA Dock
+    path: ha-dock
+    icon: mdi:tablet-dashboard
+    type: sections
+    max_columns: 4
+    sections:
+      # ------------------------------------------------------------ Status ---
+      - type: grid
+        cards:
+          - type: heading
+            heading: Status
+            icon: mdi:tablet-dashboard
+            badges:
+              - type: entity
+                entity: binary_sensor.DOCK_status
+                show_state: true
+                show_icon: true
+                color: green
+          - type: tile
+            entity: sensor.DOCK_akku
+            name: Akku
+            color: green
+          - type: tile
+            entity: binary_sensor.DOCK_ladt
+            name: Lädt
+            color: orange
+          - type: tile
+            entity: binary_sensor.DOCK_usb_angeschlossen
+            name: USB-Strom
+          - type: tile
+            entity: sensor.DOCK_wlan_signal
+            name: WLAN
+          - type: history-graph
+            title: Akku 48 h
+            hours_to_show: 48
+            entities:
+              - entity: sensor.DOCK_akku
+                name: Akku
+          - type: tile
+            entity: sensor.DOCK_akkuspannung
+            name: Akkuspannung
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.DOCK_laufzeit
+            name: Laufzeit
+            grid_options:
+              columns: 6
+
+      # --------------------------------------------------------- Raumklima ---
+      - type: grid
+        cards:
+          - type: heading
+            heading: Raumklima
+            icon: mdi:home-thermometer-outline
+          - type: tile
+            entity: sensor.DOCK_temperatur
+            name: Temperatur
+            color: deep-orange
+          - type: tile
+            entity: sensor.DOCK_luftfeuchtigkeit
+            name: Feuchte
+            color: blue
+          - type: history-graph
+            title: Letzte 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.DOCK_temperatur
+                name: Temperatur
+              - entity: sensor.DOCK_luftfeuchtigkeit
+                name: Feuchte
+
+      # --------------------------------------------------- Sprachassistent ---
+      - type: grid
+        cards:
+          - type: heading
+            heading: Sprachassistent
+            icon: mdi:microphone-message
+          - type: tile
+            entity: assist_satellite.DOCK_assist_satellite
+            name: Assist
+            color: indigo
+          - type: tile
+            entity: binary_sensor.DOCK_mikrofon_stumm
+            name: Mikro stumm
+            color: red
+          - type: media-control
+            entity: media_player.DOCK_lautsprecher
+          - type: tile
+            entity: media_player.DOCK_lautsprecher
+            name: Lautstärke
+            hide_state: true
+            features:
+              - type: media-player-volume-slider
+          - type: entities
+            title: Assist-Einstellungen
+            entities:
+              - entity: select.DOCK_assistant
+                name: Assistent (Pipeline)
+              - entity: select.DOCK_wake_word
+                name: Aktivierungswort
+              - entity: select.DOCK_finished_speaking_detection
+                name: Ende der Frage erkennen
+
+      # ---------------------------------------------------------- Nachricht ---
+      - type: grid
+        cards:
+          - type: heading
+            heading: Nachricht aufs Display
+            icon: mdi:message-text-outline
+          - type: entities
+            entities:
+              - entity: text.DOCK_nachricht
+                name: Text eingeben + Enter
+          - type: button
+            name: Test-Nachricht
+            icon: mdi:message-badge-outline
+            show_state: false
+            grid_options:
+              columns: 6
+              rows: 2
+            tap_action:
+              action: perform-action
+              perform_action: text.set_value
+              target:
+                entity_id: text.DOCK_nachricht
+              data:
+                value: >-
+                  {"title":"Test","message":"Hallo vom Dashboard! Zum Schließen eine Taste antippen.","seconds":0,"chime":true,"led":true}
+          - type: button
+            name: Ausblenden
+            icon: mdi:message-off-outline
+            show_state: false
+            grid_options:
+              columns: 6
+              rows: 2
+            tap_action:
+              action: perform-action
+              perform_action: text.set_value
+              target:
+                entity_id: text.DOCK_nachricht
+              data:
+                value: ""
+          - type: logbook
+            title: Quittiert / Tasten
+            hours_to_show: 24
+            target:
+              entity_id:
+                - event.DOCK_nachricht
+                - event.DOCK_taste_1
+                - event.DOCK_taste_2
+                - event.DOCK_taste_3
+
+      # ------------------------------------------------------ Einstellungen ---
+      - type: grid
+        cards:
+          - type: heading
+            heading: Gerät
+            icon: mdi:cog-outline
+          - type: tile
+            entity: light.DOCK_status_leds
+            name: Status-LEDs
+            features:
+              - type: light-brightness
+          - type: entities
+            entities:
+              - entity: switch.DOCK_grosse_uhr_im_ruhemodus
+                name: Große Uhr im Ruhemodus
+              - entity: switch.DOCK_nur_events
+                name: Tasten nur als Ereignis (kurz)
+              - entity: switch.DOCK_nur_events_lang
+                name: Tasten nur als Ereignis (lang)
+              - entity: update.DOCK_firmware
+                name: Firmware
+              - entity: button.DOCK_neustart
+                name: Neustart

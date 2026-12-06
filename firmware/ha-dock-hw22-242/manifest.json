@@ -1,0 +1,22 @@
+{
+  "name": "HA Dock HW v2.2 / N8R8 \u2013 2.42\" OLED",
+  "version": "2.2.0",
+  "home_assistant_domain": "esphome",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "ota": {
+        "path": "ha-dock-hw22-242.ota.bin",
+        "md5": "f761486ef1c41734239e099a006966dc",
+        "summary": "HA Dock firmware 2.2.0"
+      },
+      "parts": [
+        {
+          "path": "ha-dock-hw22-242.factory.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

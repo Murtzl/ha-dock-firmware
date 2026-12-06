@@ -1,0 +1,176 @@
+blueprint:
+  name: HA Dock – Notify on the display when something happens
+  description: >-
+    Shows a message on the **HA Dock** display as soon as an entity changes
+    to a certain state, e.g. *washing machine finished*, *door open for 10
+    minutes*, *window open while it rains*, *doorbell*.
+
+
+    The message stays until someone taps a button on the dock (or until the
+    display time runs out). Optional: hide it again by itself as soon as the
+    entity leaves the state (e.g. door closed again).
+
+
+    Title and message may contain templates, e.g.
+    `{{ states('sensor.outdoor_temperature') }} °C`.
+
+
+    Needs HA Dock firmware 2.2 or newer (entity *Nachricht*).
+  domain: automation
+  author: HA Dock
+  homeassistant:
+    min_version: "2024.10.0"
+  source_url: https://github.com/Murtzl/ha-dock-firmware/blob/main/homeassistant/blueprints/automation/ha_dock_notify.yaml
+  input:
+    trigger_section:
+      name: When
+      icon: mdi:flash-outline
+      input:
+        watched_entity:
+          name: Entity
+          selector:
+            entity: {}
+        to_state:
+          name: Changes to state
+          description: >-
+            State as Home Assistant stores it (Developer tools → States), e.g.
+            `on`, `off`, `open`, `idle`. Empty = every state change.
+          default: ""
+          selector:
+            text: {}
+        for_time:
+          name: For at least
+          default:
+            hours: 0
+            minutes: 0
+            seconds: 0
+          selector:
+            duration: {}
+    message_section:
+      name: Message on the dock
+      icon: mdi:message-text-outline
+      input:
+        dock_text:
+          name: HA Dock message entity
+          description: The text entity *Nachricht* of your dock, e.g. `text.ha_dock_nachricht`.
+          selector:
+            entity:
+              filter:
+                - integration: esphome
+                  domain: text
+        title:
+          name: Title
+          description: About 18 characters fit in the title bar.
+          default: Home Assistant
+          selector:
+            text: {}
+        message:
+          name: Message
+          description: Up to 3 lines, about 60 characters.
+          selector:
+            text:
+              multiline: true
+        seconds:
+          name: Display time
+          description: 0 = until a button on the dock is tapped.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 3600
+              step: 5
+              unit_of_measurement: s
+              mode: box
+        chime:
+          name: Gong
+          default: true
+          selector:
+            boolean: {}
+        led:
+          name: Pulse the status LEDs
+          default: true
+          selector:
+            boolean: {}
+        clear_when_back:
+          name: Hide again when the state ends
+          description: >-
+            Removes the message as soon as the entity leaves the state again
+            (only if *Changes to state* is set).
+          default: false
+          selector:
+            boolean: {}
+
+mode: queued
+max: 5
+max_exceeded: silent
+
+variables:
+  dock_text: !input dock_text
+  to_state: !input to_state
+  seconds: !input seconds
+  chime: !input chime
+  led: !input led
+  clear_when_back: !input clear_when_back
+
+triggers:
+  - trigger: state
+    id: changed
+    entity_id: !input watched_entity
+    for: !input for_time
+  - trigger: state
+    id: left
+    entity_id: !input watched_entity
+
+conditions:
+  # no message after a restart or reload, only real changes
+  - condition: template
+    value_template: >-
+      {{ trigger.from_state is not none and trigger.to_state is not none
+         and trigger.from_state.state not in ['unavailable', 'unknown']
+         and trigger.to_state.state not in ['unavailable', 'unknown']
+         and trigger.from_state.state != trigger.to_state.state }}
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: changed
+          - condition: template
+            value_template: "{{ to_state | length == 0 or trigger.to_state.state == to_state }}"
+        sequence:
+          - variables:
+              msg_title: !input title
+              msg_text: !input message
+          - action: text.set_value
+            target:
+              entity_id: "{{ dock_text }}"
+            data:
+              # max. 255 bytes (UTF-8, umlauts 2, emoji 4): shorten step by step
+              value: >-
+                {%- set t = msg_title | default('', true) | string -%}
+                {%- set m = msg_text | default('', true) | string -%}
+                {%- set ns = namespace(out='') -%}
+                {%- for n in [150, 130, 110, 90, 70, 50, 30, 0] -%}
+                  {%- if ns.out == '' -%}
+                    {%- set j = {'title': t[:[[n, 40] | min, 10] | max], 'message': m[:n],
+                                 'seconds': seconds | int(0), 'chime': chime | bool, 'led': led | bool} | to_json -%}
+                    {%- if (j | length) + (j | regex_findall('[^ -~]') | length)
+                           + 2 * (j | regex_findall('[^ -~\u0080-\u07ff]') | length) <= 255 -%}
+                      {%- set ns.out = j -%}
+                    {%- endif -%}
+                  {%- endif -%}
+                {%- endfor -%}
+                {{ ns.out }}
+      - conditions:
+          - condition: trigger
+            id: left
+          - condition: template
+            value_template: >-
+              {{ clear_when_back | bool and to_state | length > 0
+                 and trigger.from_state.state == to_state }}
+        sequence:
+          - action: text.set_value
+            target:
+              entity_id: "{{ dock_text }}"
+            data:
+              value: ""

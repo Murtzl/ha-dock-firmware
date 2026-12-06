@@ -1,0 +1,43 @@
+# HA Dock – one card for an existing dashboard (English), D-164
+# Paste: dashboard -> pencil -> Add card -> "Manual" at the very bottom ->
+# paste. First replace every "DOCK_" with your dock's prefix
+# (e.g. "ha_dock_1a2b3c_", see ha_dock_dashboard_en.yaml).
+type: vertical-stack
+cards:
+  - type: heading
+    heading: HA Dock
+    icon: mdi:tablet-dashboard
+    badges:
+      - type: entity
+        entity: sensor.DOCK_akku
+        show_state: true
+        show_icon: true
+      - type: entity
+        entity: sensor.DOCK_temperatur
+        show_state: true
+        show_icon: true
+      - type: entity
+        entity: sensor.DOCK_luftfeuchtigkeit
+        show_state: true
+        show_icon: true
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+      - type: tile
+        entity: assist_satellite.DOCK_assist_satellite
+        name: Assist
+        color: indigo
+      - type: tile
+        entity: binary_sensor.DOCK_mikrofon_stumm
+        name: Mic muted
+        color: red
+  - type: tile
+    entity: media_player.DOCK_lautsprecher
+    name: Speaker
+    features:
+      - type: media-player-volume-slider
+  - type: entities
+    entities:
+      - entity: text.DOCK_nachricht
+        name: Message on the display
